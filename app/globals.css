@@ -3333,3 +3333,28 @@ main textarea,
   opacity: 1;
   color: #94a3b8;
 }
+
+/* Small screens: keep subpage header actions inside the bar and long titles on screen */
+@media (max-width: 720px) {
+  .project-page-shell .hud-actions .button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .project-page-shell .hud-actions .button { min-height: 34px; padding: 0 10px; }
+  .project-hero-title { font-size: clamp(22px, 7.5vw, 34px); overflow-wrap: anywhere; }
+  .section-heading > div, .contact-content { min-width: 0; max-width: 100%; }
+  .section-heading h2 { overflow-wrap: anywhere; }
+  .eyebrow { flex-wrap: wrap; }
+  .contact-content h2 { font-size: clamp(28px, 9vw, 46px); }
+  .contact-content > p:not(.eyebrow) { font-size: 14px; }
+}
+
+/* Print: let long sections flow across pages and drop interactive-only chrome */
+@media print {
+  .work-section, .stack-section, .competitive-section, .experience-section { break-inside: auto; }
+  .pixel-intro-overlay, .weather-canvas, .index-launchpad-row, .gateway-view-all, .celestial-anchor { display: none !important; }
+}
