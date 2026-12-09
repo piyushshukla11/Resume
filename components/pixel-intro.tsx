@@ -32,6 +32,8 @@ function easeOutBack(x: number): number {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
+const SEEN_KEY = "me-intro-seen";
+
 interface PixelIntroProps {
   onComplete?: () => void;
 }
@@ -39,6 +41,7 @@ interface PixelIntroProps {
 export function PixelIntro({ onComplete }: PixelIntroProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [completed, setCompleted] = useState(false);
+  const [run, setRun] = useState(0);
   const animFrameRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
   const skippedRef = useRef(false);
@@ -50,7 +53,6 @@ export function PixelIntro({ onComplete }: PixelIntroProps) {
     if (!ctx) return;
 
     skippedRef.current = false;
-    setCompleted(false);
 
     // Screen dimensions & high-DPI scaling
     const width = window.innerWidth;
@@ -212,17 +214,44 @@ export function PixelIntro({ onComplete }: PixelIntroProps) {
     onComplete?.();
   }, [onComplete]);
 
+  // Play the animation when the overlay is mounted: once per browser session,
+  // never for visitors who prefer reduced motion, and again on replay.
   useEffect(() => {
+    if (completed) return;
+    if (run === 0) {
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let seen = false;
+      try {
+        seen = sessionStorage.getItem(SEEN_KEY) === "1";
+        sessionStorage.setItem(SEEN_KEY, "1");
+      } catch {
+        // Storage can be unavailable (privacy mode); play the intro.
+      }
+      if (reduceMotion || seen) {
+        queueMicrotask(() => setCompleted(true));
+        return;
+      }
+    }
     startAnimation();
+    return () => {
+      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    };
+  }, [completed, run, startAnimation]);
 
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Only while the overlay is on screen, so typing elsewhere is unaffected.
+      if (!canvasRef.current) return;
       if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
+        e.preventDefault();
         handleSkip();
       }
     };
 
     const handleReplayEvent = () => {
-      startAnimation();
+      skippedRef.current = false;
+      setCompleted(false);
+      setRun((value) => value + 1);
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -231,11 +260,8 @@ export function PixelIntro({ onComplete }: PixelIntroProps) {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("me:replay-intro", handleReplayEvent);
-      if (animFrameRef.current) {
-        cancelAnimationFrame(animFrameRef.current);
-      }
     };
-  }, [startAnimation, handleSkip]);
+  }, [handleSkip]);
 
   if (completed) {
     return null;

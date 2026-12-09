@@ -7,7 +7,6 @@ import { ArrowDownToLine, ArrowRight, ArrowUpRight, Cloud, Command, Github, Link
 import { useWeather } from "@/components/weather-provider";
 import { resolveWeatherState } from "@/lib/weather-state";
 import { WeatherCanvas } from "@/components/weather-canvas";
-import { ProjectDrawer } from "@/components/project-drawer";
 import { AdminDrawer } from "@/components/admin-drawer";
 import { CommandPalette } from "@/components/command-palette";
 import { featuredProjects } from "@/lib/projects";
@@ -23,6 +22,13 @@ const stacks = [
   { label: "GAME DEV & 3D", items: ["C#", "Unity", "Blender"] },
   { label: "WEB, DATA & AI", items: ["JavaScript", "React", "Node.js", "Gemini API", "CesiumJS", "SQL"] },
 ];
+const pad = (value: number) => String(value).padStart(2, "0");
+const projectTotal = featuredProjects.length;
+const systemsTotal = featuredProjects.filter((project) => project.category === "systems").length;
+const aiTotal = featuredProjects.filter((project) => project.category === "ai").length;
+const highlightProjects = ["voyage", "ulpin-cadastre"]
+  .map((id) => featuredProjects.find((project) => project.id === id))
+  .filter((project): project is PortfolioProject => Boolean(project));
 const isStackPrimary = (item: string) =>
   !["unity", "c++", "blender", "sql"].includes(item.toLowerCase());
 const milestones = [
@@ -36,30 +42,11 @@ const milestones = [
 export function Portfolio() {
   const router = useRouter();
   const { weather, mode, setMode, minimal, setMinimal, refreshLocation, error } = useWeather();
-  const [projectId, setProjectId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
-  const [curated, setCurated] = useState<PortfolioProject[]>([]);
   const [mobileMenu, setMobileMenu] = useState(false);
   const email = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "piyushshukla775314@gmail.com";
   const leetcodeUsername = process.env.NEXT_PUBLIC_LEETCODE_USERNAME || "zogratis_775314";
-  const projects = useMemo(() => [...featuredProjects, ...curated], [curated]);
-  const highlightProjects = useMemo(() => {
-    const highlightIds = ["voyage", "ulpin-cadastre"];
-    const list = highlightIds
-      .map((id) => projects.find((p) => p.id === id))
-      .filter(Boolean) as PortfolioProject[];
-    return list.length === 2 ? list : projects.slice(0, 2);
-  }, [projects]);
-
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/projects", { cache: "no-store" }).then((response) => response.json()).then((data) => {
-      if (alive && Array.isArray(data)) setCurated(data as PortfolioProject[]);
-    }).catch(() => undefined);
-    return () => { alive = false; };
-  }, []);
-
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setPaletteOpen((open) => !open); }
@@ -144,7 +131,7 @@ export function Portfolio() {
           <div className="index-gateway-header">
             <div className="gateway-badge">
               <span className="status-light" />
-              <span>DEDICATED ARCHIVE · 10 PRODUCTION SYSTEMS</span>
+              <span>DEDICATED ARCHIVE · {projectTotal} PRODUCTION SYSTEMS</span>
             </div>
             <Link href="/work" className="button button-primary">
               <span>Open Index</span>
@@ -157,13 +144,13 @@ export function Portfolio() {
               <span className="domain-index">01</span>
               <h4>Systems & Low-Level</h4>
               <p>Linux kernel namespaces, seccomp BPF isolation, and custom runtime execution engines.</p>
-              <span className="domain-count">06 SYSTEMS</span>
+              <span className="domain-count">{pad(systemsTotal)} SYSTEMS</span>
             </div>
             <div className="gateway-domain-item">
               <span className="domain-index">02</span>
               <h4>Planetary AI & Vision</h4>
               <p>Chandrayaan-2 correspondence, YOLOv9 crater detection, and SPICE ephemeris pipelines.</p>
-              <span className="domain-count">04 SYSTEMS</span>
+              <span className="domain-count">{pad(aiTotal)} SYSTEMS</span>
             </div>
             <div className="gateway-domain-item">
               <span className="domain-index">03</span>
@@ -178,7 +165,7 @@ export function Portfolio() {
             <div className="gateway-preview-title">
               <span>FEATURED HIGHLIGHTS</span>
               <Link href="/work" className="gateway-view-all">
-                <span>View all 10 systems in index</span>
+                <span>View all {projectTotal} systems in index</span>
                 <ArrowRight size={13} />
               </Link>
             </div>
@@ -213,10 +200,10 @@ export function Portfolio() {
           <div className="index-launchpad-row">
             <div className="launchpad-text">
               <strong>Complete Architecture Archive</strong>
-              <p>Browse all 10 projects with interactive category filters, real-time keyword search, and deep case studies.</p>
+              <p>Browse all {projectTotal} projects with interactive category filters, real-time keyword search, and deep case studies.</p>
             </div>
             <Link href="/work" className="index-launchpad-btn">
-              <span>OPEN FULL ENGINEERING INDEX (10)</span>
+              <span>OPEN FULL ENGINEERING INDEX ({projectTotal})</span>
               <ArrowRight size={16} />
             </Link>
           </div>
@@ -286,7 +273,6 @@ export function Portfolio() {
     <footer className="site-footer"><a href="#top" className="footer-brand">ME<span>.</span></a><span>PIYUSH SHUKLA · SYSTEMS / GAMES / SOFTWARE</span><div><Link href="/work">WORK</Link><Link href="/contact">CONTACT</Link><a href="https://github.com/piyushshukla11" target="_blank" rel="noreferrer">GITHUB</a><a href="https://www.linkedin.com/in/piyush-shukla-dev" target="_blank" rel="noreferrer">LINKEDIN</a><button onClick={() => setPaletteOpen(true)}><Command size={12} /> COMMANDS</button></div><span className="footer-year">© {new Date().getFullYear()}</span></footer>
 
     <button className="command-hint" onClick={() => setPaletteOpen(true)} aria-label="Open command palette"><Command size={14} /><span>COMMANDS</span><kbd>⌘ K</kbd></button>
-    <ProjectDrawer projectId={projectId} projects={projects} onClose={() => setProjectId(null)} />
     <AdminDrawer open={adminOpen} onClose={() => setAdminOpen(false)} />
     <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} email={email} onToggleFocus={() => setMinimal(!minimal)} />
   </div>;

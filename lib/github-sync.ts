@@ -3,7 +3,7 @@ import { readProjectState, saveProject, writeProjectState } from "@/lib/project-
 import type { CuratedProject } from "@/lib/project-store";
 
 const api = "https://api.github.com";
-const username = process.env.GITHUB_USERNAME || "Piyush-K-Shukla";
+const username = process.env.GITHUB_USERNAME || "piyushshukla11";
 
 function githubHeaders() {
   return {
