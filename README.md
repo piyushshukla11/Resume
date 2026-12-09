@@ -24,7 +24,7 @@ The sky behind the page follows the real weather where you are, with pixel sun, 
 
 ## ✦ What's inside
 
-| | |
+| Feature | What it does |
 |---|---|
 | 🌦️ **Live weather sky** | A canvas scene driven by [Open-Meteo](https://open-meteo.com): real sun position, moon phase, cloud cover, rain, snow and fog for the visitor's location. You can also preview any condition from the header menu. |
 | 🗂️ **Engineering index** | Every project in one archive, with category tabs and keyword search, at `/work`. |
