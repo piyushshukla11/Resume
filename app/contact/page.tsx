@@ -43,20 +43,10 @@ export default function ContactPage() {
     // Trigger Gmail web compose with prefilled details in a new tab
     const subject = encodeURIComponent(`Portfolio Connection from ${senderName || "Visitor"}`);
     const body = encodeURIComponent(
-      `Hi Piyush,\n\n${senderMessage}\n\nFrom: ${senderName} (${senderEmail})`
+      `Hi Piyush,\n\n${senderMessage}\n\nFrom: ${[senderName, senderEmail && `(${senderEmail})`].filter(Boolean).join(" ") || "A portfolio visitor"}`
     );
     const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${subject}&body=${body}`;
     window.open(gmailUrl, "_blank", "noopener,noreferrer");
-
-    // Also attempt mailto in case user has a desktop mail client configured
-    try {
-      const a = document.createElement("a");
-      a.href = `mailto:${email}?subject=${subject}&body=${body}`;
-      a.click();
-    } catch {
-      // Fallback
-    }
-
     setFormSent(true);
   };
 
@@ -244,14 +234,14 @@ export default function ContactPage() {
               <p className="eyebrow"><Send size={12} /> QUICK DISPATCH</p>
               <h3>Send a Direct Note</h3>
             </div>
-            <span className="message-aside">Opens your default email client with your message prepared</span>
+            <span className="message-aside">Opens Gmail with your message prepared</span>
           </div>
 
           {formSent ? (
             <div className="message-success-banner">
               <Check size={20} />
               <div>
-                <strong>Draft opened in your email client!</strong>
+                <strong>Draft opened in Gmail.</strong>
                 <p>Feel free to send it directly or reach out on LinkedIn for fastest response.</p>
               </div>
             </div>

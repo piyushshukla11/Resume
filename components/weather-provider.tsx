@@ -100,7 +100,7 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
           }
           void load();
         },
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+        { enableHighAccuracy: false, timeout: 6000, maximumAge: 600_000 }
       );
     } else {
       void load();
@@ -122,8 +122,17 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
         setModeState(savedMode);
       }
       setMinimalState(savedMinimal);
-      // Clean up any stale/orphaned manual override so live weather always matches actual GPS location
-      refreshLocation();
+      // Use precise location only if the visitor already allowed it. Otherwise
+      // use the approximate IP location and ask only when they pick "Live weather".
+      localStorage.removeItem(LOCATION_KEY);
+      const permissions = typeof navigator !== "undefined" ? navigator.permissions : undefined;
+      if (!permissions?.query) {
+        void load();
+        return;
+      }
+      permissions.query({ name: "geolocation" })
+        .then((status) => (status.state === "granted" ? refreshLocation() : void load()))
+        .catch(() => void load());
     });
   }, [load, refreshLocation]);
 

@@ -194,11 +194,37 @@ export default async function ProjectDetailPage({ params }: Props) {
           </section>
         )}
 
-        {/* Key Outcomes & Challenges Solved */}
+        {/* Challenges Solved */}
+        {project.challengesSolved && project.challengesSolved.length > 0 && (
+          <section className="section-wrap project-section">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">05 / CHALLENGES SOLVED</p>
+                <h2>Hard problems, handled<span>.</span></h2>
+              </div>
+            </div>
+            <div className="deep-dive-list">
+              {project.challengesSolved.map((challenge) => {
+                const separator = challenge.indexOf(":");
+                const candidate = separator > 0 ? challenge.slice(0, separator).trim() : "";
+                const heading = candidate && candidate.split(/\s+/).length <= 6 ? candidate : "";
+                const detail = heading ? challenge.slice(separator + 1).trim() : challenge;
+                return (
+                  <div key={challenge} className="deep-dive-item">
+                    <div className="deep-dive-icon"><CheckCircle2 size={15} /></div>
+                    <p>{heading && <strong>{heading}: </strong>}{detail}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Key Outcomes */}
         <section className="section-wrap project-section">
           <div className="section-heading">
             <div>
-              <p className="eyebrow">05 / VERIFIED OUTCOMES</p>
+              <p className="eyebrow">06 / VERIFIED OUTCOMES</p>
               <h2>Results & reliability<span>.</span></h2>
             </div>
           </div>

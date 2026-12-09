@@ -23,8 +23,8 @@ export async function GET(request: NextRequest) {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
     const forwarded = request.headers.get("x-forwarded-for");
     const clientIp = forwarded ? forwarded.split(",")[0].trim() : request.headers.get("x-real-ip");
-    const isPublicIp = Boolean(clientIp && !clientIp.startsWith("127.") && !clientIp.startsWith("192.168.") && !clientIp.startsWith("10.") && clientIp !== "::1");
-    const ipwhoisUrl = isPublicIp ? `https://ipwho.is/${clientIp}` : "https://ipwho.is/";
+    const isPublicIp = Boolean(clientIp && !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(clientIp));
+    const ipwhoisUrl = isPublicIp ? `https://ipwho.is/${encodeURIComponent(clientIp!)}` : "https://ipwho.is/";
 
     try {
       const ipResponse = await fetch(ipwhoisUrl, { next: { revalidate: 1800 }, signal: AbortSignal.timeout(3000) });
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error("IP geolocation returned no coordinates");
     } catch {
       try {
-        const altUrl = isPublicIp ? `http://ip-api.com/json/${clientIp}` : "http://ip-api.com/json/";
+        const altUrl = isPublicIp ? `http://ip-api.com/json/${encodeURIComponent(clientIp!)}` : "http://ip-api.com/json/";
         const altResponse = await fetch(altUrl, { next: { revalidate: 1800 }, signal: AbortSignal.timeout(2500) });
         if (!altResponse.ok) throw new Error("Secondary IP lookup failed");
         const altData = await altResponse.json();

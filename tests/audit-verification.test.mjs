@@ -361,3 +361,31 @@ test("metadata: root tab title is ME", async () => {
   assert.ok(layoutSrc.includes('title: "ME"'), "Root layout title must be strictly ME without name");
   assert.ok(!layoutSrc.includes('title: "ME — Piyush Shukla"'), "Must remove full name from root title");
 });
+
+test("github-sync: default username is the real GitHub handle", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync("lib/github-sync.ts", "utf8");
+  assert.ok(src.includes('process.env.GITHUB_USERNAME || "piyushshukla11"'));
+});
+
+test("counts: project totals are derived from the project list, not hardcoded", async () => {
+  const fs = await import("node:fs");
+  const portfolioSrc = fs.readFileSync("components/portfolio.tsx", "utf8");
+  const paletteSrc = fs.readFileSync("components/command-palette.tsx", "utf8");
+  assert.ok(!/\b10 (PRODUCTION SYSTEMS|systems|projects)\b|\(10\)/.test(portfolioSrc));
+  assert.ok(!paletteSrc.includes("all 10 systems"));
+});
+
+test("contact: the note form opens a single compose window", async () => {
+  const fs = await import("node:fs");
+  const contactSrc = fs.readFileSync("app/contact/page.tsx", "utf8");
+  const submit = contactSrc.slice(contactSrc.indexOf("const handleSubmit"), contactSrc.indexOf("return ("));
+  assert.equal((submit.match(/window\.open\(/g) || []).length, 1);
+  assert.ok(!submit.includes(".click()"), "must not also trigger a mailto link");
+});
+
+test("case studies: challengesSolved is rendered", async () => {
+  const fs = await import("node:fs");
+  const pageSrc = fs.readFileSync("app/projects/[id]/page.tsx", "utf8");
+  assert.ok(pageSrc.includes("project.challengesSolved.map"));
+});

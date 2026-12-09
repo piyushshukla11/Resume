@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Github, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import type { PortfolioProject, ProjectCategory } from "@/lib/projects";
 import { WeatherShell } from "@/components/weather-shell";
@@ -15,26 +15,41 @@ const filterTabs: { id: CategoryFilter; label: string }[] = [
   { id: "games", label: "Game dev & graphics" },
 ];
 
-export function EngineeringIndexView({ projects }: { projects: PortfolioProject[] }) {
+export function EngineeringIndexView({ projects: featured }: { projects: PortfolioProject[] }) {
+  const [curated, setCurated] = useState<PortfolioProject[]>([]);
+  const projects = [...featured, ...curated];
   const [activeFilter, setActiveFilter] = useState<CategoryFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const filteredProjects = useMemo(() => {
-    return projects.filter((project) => {
-      const matchesCategory = activeFilter === "all" || project.category === activeFilter;
-      if (!matchesCategory) return false;
+  // Owner-approved GitHub repositories from the curation queue. They have no
+  // case-study page, so their cards link straight to the repository.
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/projects")
+      .then((response) => (response.ok ? response.json() : []))
+      .then((data) => {
+        if (alive && Array.isArray(data)) setCurated(data as PortfolioProject[]);
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
 
-      if (!searchQuery.trim()) return true;
+  const visibleTabs = filterTabs.filter((tab) => tab.id === "all" || projects.some((p) => p.category === tab.id));
 
-      const q = searchQuery.toLowerCase().trim();
-      const inTitle = project.title.toLowerCase().includes(q);
-      const inSubtitle = project.subtitle.toLowerCase().includes(q);
-      const inSummary = project.summary.toLowerCase().includes(q);
-      const inTags = project.tags.some((t) => t.toLowerCase().includes(q));
+  const filteredProjects = projects.filter((project) => {
+    const matchesCategory = activeFilter === "all" || project.category === activeFilter;
+    if (!matchesCategory) return false;
 
-      return inTitle || inSubtitle || inSummary || inTags;
-    });
-  }, [projects, activeFilter, searchQuery]);
+    if (!searchQuery.trim()) return true;
+
+    const q = searchQuery.toLowerCase().trim();
+    const inTitle = project.title.toLowerCase().includes(q);
+    const inSubtitle = project.subtitle.toLowerCase().includes(q);
+    const inSummary = project.summary.toLowerCase().includes(q);
+    const inTags = project.tags.some((t) => t.toLowerCase().includes(q));
+
+    return inTitle || inSubtitle || inSummary || inTags;
+  });
 
   return (
     <WeatherShell className="project-page-shell">
@@ -90,7 +105,7 @@ export function EngineeringIndexView({ projects }: { projects: PortfolioProject[
               <span className="metric-count">
                 {projects.filter((p) => p.category === "ai").length.toString().padStart(2, "0")}
               </span>
-              <span className="metric-tag">PLANETARY AI & ML</span>
+              <span className="metric-tag">AI & ML</span>
             </div>
             <div className="index-metric-pill">
               <span className="metric-count">100%</span>
@@ -103,7 +118,7 @@ export function EngineeringIndexView({ projects }: { projects: PortfolioProject[
         <section className="section-wrap project-section">
           <div className="index-controls-bar">
             <div className="filter-bar" role="group" aria-label="Filter engineering projects">
-              {filterTabs.map((tab) => {
+              {visibleTabs.map((tab) => {
                 const count = tab.id === "all"
                   ? projects.length
                   : projects.filter((p) => p.category === tab.id).length;
@@ -164,9 +179,10 @@ export function EngineeringIndexView({ projects }: { projects: PortfolioProject[
               {filteredProjects.map((project, index) => (
                 <Link
                   key={project.id}
-                  href={`/projects/${project.id}`}
+                  href={project.featured ? `/projects/${project.id}` : project.githubUrl}
+                  {...(project.featured ? {} : { target: "_blank", rel: "noreferrer" })}
                   className="project-card"
-                  aria-label={`Open case study webpage for ${project.title}`}
+                  aria-label={project.featured ? `Open case study webpage for ${project.title}` : `Open ${project.title} on GitHub`}
                 >
                   <span className="project-card-top">
                     <span className="project-count">
@@ -187,7 +203,7 @@ export function EngineeringIndexView({ projects }: { projects: PortfolioProject[
                   <span className="project-card-foot">
                     <span>{project.featured ? "FEATURED CASE STUDY" : "OWNER APPROVED · GITHUB"}</span>
                     <span className="card-webpage-btn">
-                      <span>WEBPAGE</span>
+                      <span>{project.featured ? "WEBPAGE" : "GITHUB"}</span>
                       <ArrowUpRight size={13} />
                     </span>
                   </span>
