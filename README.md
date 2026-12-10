@@ -105,7 +105,11 @@ Everything is optional: the site runs with no environment variables. Put any you
 
 ### Weather and location
 
-On first load the site uses the visitor's approximate IP location and falls back to Bengaluru. It never shows a location prompt on its own. Precise browser location is used if the visitor has already allowed it, or asked for only when they switch the weather menu back to **Live weather**. Choosing any other mode in that menu previews it without touching the stored location.
+- On first load the site uses the visitor's approximate IP location, falling back to Bengaluru. It never shows a location prompt on its own.
+- If the visitor has already allowed location access, their precise location is used. **Use my location** in the weather menu asks for it.
+- The menu shows the live reading (e.g. *Live 29° Clear*), and the weather refreshes every 15 minutes while the page is open.
+- Preview modes (Rain, Snow, …) last only for the current visit; a new visit starts on live weather.
+- The sky is calculated from the weather and the clock, so every page and tab shows the same scene at the same moment.
 
 ## ✦ GitHub curation
 
