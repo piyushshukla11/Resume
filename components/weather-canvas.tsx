@@ -80,10 +80,22 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isDialogueOpen, setIsDialogueOpen] = useState(false);
 
-  const { active, condition, isNight, isRain, isSnow, isFog, isCloudy, isSunny } = useMemo(
+  // Esc closes the sun/moon profile card.
+  useEffect(() => {
+    if (!isDialogueOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsDialogueOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isDialogueOpen]);
+
+  const { active, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny } = useMemo(
     () => resolveWeatherState(weather, mode),
     [weather, mode]
   );
+  // Rounded so small changes in reported cover don't rebuild the scene.
+  const cloudCover = Math.round((active.cloudCover ?? 40) / 10) * 10;
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -138,8 +150,11 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
 
     // Weather entities. The cloud field is a function of the weather and the
     // wall clock, so all pages and tabs show the same sky at the same moment.
-    const skySeed = hashSeed("sky", condition, isNight ? "night" : "day", isCloudy ? 1 : 0, isRain ? 1 : 0, isSnow ? 1 : 0, isFog ? 1 : 0, isSunny ? 1 : 0);
-    const cloudCount = getRandomCloudCount({ isCloudy, isRain, isSnow, isFog, isSunny, isNight }, seededRandom(skySeed));
+    const skySeed = hashSeed("sky", condition, isNight ? "night" : "day", isCloudy ? 1 : 0, isRain ? 1 : 0, isSnow ? 1 : 0, isFog ? 1 : 0, isSunny ? 1 : 0, isPartlyCloudy ? 1 : 0);
+    // Partly cloudy: scale the number of clouds with the real cloud cover (21% -> 3, 60% -> 5).
+    const cloudCount = isPartlyCloudy && Number.isFinite(cloudCover)
+      ? Math.min(7, Math.max(3, 2 + Math.round(cloudCover / 20)))
+      : getRandomCloudCount({ isCloudy, isPartlyCloudy, isRain, isSnow, isFog, isSunny, isNight }, seededRandom(skySeed));
     let clouds: MinecraftCloud[] = [];
     const raindrops = createRaindrops(width, height, 75);
     const splashes: RainSplash[] = [];
@@ -455,10 +470,10 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         drawMinecraftClouds(clouds, width, height, dt, "snow", 0.95);
       } else if (isSunny) {
         // Subtle fair-weather Minecraft clouds (procedural 2-3 clouds)
-        drawMinecraftClouds(clouds, width, height, dt, "day", 0.40);
+        drawMinecraftClouds(clouds, width, height, dt, "day", isPartlyCloudy ? 0.6 : 0.40);
       } else if (isNight) {
         // Nocturnal Minecraft clouds (procedural 1-3 clouds)
-        drawMinecraftClouds(clouds, width, height, dt, "night", 0.30);
+        drawMinecraftClouds(clouds, width, height, dt, "night", isPartlyCloudy ? 0.5 : 0.30);
       }
 
       // -----------------------------------------------------------------------
@@ -585,7 +600,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [minimal, reducedMotion, condition, isNight, isRain, isSnow, isFog, isCloudy, isSunny, active.windSpeed]);
+  }, [minimal, reducedMotion, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny, active.windSpeed, cloudCover]);
 
   return (
     <div

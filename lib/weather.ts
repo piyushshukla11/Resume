@@ -30,7 +30,7 @@ export type WeatherSnapshot = {
 
 export function conditionFromCode(code: number): WeatherCondition {
   if (code === 0) return "clear";
-  if (code <= 3) return code === 1 ? "partly-cloudy" : "cloudy";
+  if (code <= 3) return code === 3 ? "cloudy" : "partly-cloudy"; // 1 mainly clear, 2 partly cloudy, 3 overcast
   if (code === 45 || code === 48) return "fog";
   if ([71, 73, 75, 77, 85, 86].includes(code)) return "snow";
   if ([95, 96, 99].includes(code)) return "thunderstorm";
@@ -66,15 +66,22 @@ export function atmosphereAt(solarElevation: number): Atmosphere {
 
 export async function getWeather(latitude: number, longitude: number): Promise<WeatherSnapshot> {
   const url = new URL("https://api.open-meteo.com/v1/forecast");
+  // Round to ~1 km so nearby visitors share one cached response; Open-Meteo
+  // rate-limits busy shared server IPs, and fresh requests per view hit that.
   url.search = new URLSearchParams({
-    latitude: String(latitude),
-    longitude: String(longitude),
+    latitude: latitude.toFixed(2),
+    longitude: longitude.toFixed(2),
     current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,visibility",
     daily: "sunrise,sunset",
     timezone: "auto",
     forecast_days: "1",
   }).toString();
-  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(4000) });
+  let response = await fetch(url, { next: { revalidate: 600 }, signal: AbortSignal.timeout(4000) });
+  if (response.status === 429 || response.status >= 500) {
+    // One retry for transient rate limiting or upstream errors.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    response = await fetch(url, { next: { revalidate: 600 }, signal: AbortSignal.timeout(4000) });
+  }
   if (!response.ok) throw new Error(`Open-Meteo returned ${response.status}`);
   const data = await response.json();
   const current = data.current;

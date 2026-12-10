@@ -72,8 +72,11 @@ export function resolveWeatherState(snapshot: WeatherSnapshot | null, mode: Weat
   const isRain = condition === "rain" || condition === "thunderstorm" || mode === "rain";
   const isSnow = condition === "snow" || mode === "snow";
   const isFog = condition === "fog" || mode === "mist";
-  const isCloudy = (condition === "cloudy" || condition === "partly-cloudy" || mode === "cloudy") && !isRain && !isSnow;
-  const isSunny = !isNight && (condition === "clear" || mode === "clear-day") && !isRain && !isSnow && !isFog && !isCloudy;
+  // Overcast gets the grey cloud-cover sky; partly cloudy keeps the clear sky
+  // (sun or moon visible) with more clouds drifting across it.
+  const isCloudy = (condition === "cloudy" || mode === "cloudy") && !isRain && !isSnow;
+  const isPartlyCloudy = condition === "partly-cloudy" && !isRain && !isSnow && !isFog && !isCloudy;
+  const isSunny = !isNight && (condition === "clear" || condition === "partly-cloudy" || mode === "clear-day") && !isRain && !isSnow && !isFog && !isCloudy;
 
   const weatherClass = isRain
     ? "weather-rain"
@@ -95,6 +98,7 @@ export function resolveWeatherState(snapshot: WeatherSnapshot | null, mode: Weat
     isSnow,
     isFog,
     isCloudy,
+    isPartlyCloudy,
     isSunny,
     weatherClass,
   };

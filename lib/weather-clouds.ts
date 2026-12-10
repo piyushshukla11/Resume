@@ -156,6 +156,7 @@ export function createRandomMinecraftCloud(
  */
 export function getRandomCloudCount(params: {
   isCloudy?: boolean;
+  isPartlyCloudy?: boolean;
   isRain?: boolean;
   isSnow?: boolean;
   isFog?: boolean;
@@ -164,6 +165,9 @@ export function getRandomCloudCount(params: {
 }, random: () => number = Math.random): number {
   if (params.isCloudy) {
     return 7 + Math.floor(random() * 4); // 7 to 10 clouds
+  }
+  if (params.isPartlyCloudy) {
+    return 4 + Math.floor(random() * 3); // 4 to 6 scattered clouds
   }
   if (params.isRain) {
     return 5 + Math.floor(random() * 3); // 5 to 7 storm slabs

@@ -11,7 +11,7 @@ import { AdminDrawer } from "@/components/admin-drawer";
 import { CommandPalette } from "@/components/command-palette";
 import { featuredProjects } from "@/lib/projects";
 import type { PortfolioProject } from "@/lib/projects";
-import type { WeatherMode } from "@/lib/weather";
+import type { WeatherCondition, WeatherMode } from "@/lib/weather";
 
 const modes: { id: WeatherMode; label: string }[] = [
   { id: "auto", label: "Live weather" }, { id: "rain", label: "Rain" }, { id: "clear-day", label: "Clear day" },
@@ -22,6 +22,9 @@ const stacks = [
   { label: "GAME DEV & 3D", items: ["C#", "Unity", "Blender"] },
   { label: "WEB, DATA & AI", items: ["JavaScript", "React", "Node.js", "Gemini API", "CesiumJS", "SQL"] },
 ];
+const conditionLabels: Record<WeatherCondition, string> = {
+  clear: "Clear", "partly-cloudy": "Clouds", cloudy: "Overcast", fog: "Fog", rain: "Rain", snow: "Snow", thunderstorm: "Storm",
+};
 const pad = (value: number) => String(value).padStart(2, "0");
 const projectTotal = featuredProjects.length;
 const systemsTotal = featuredProjects.filter((project) => project.category === "systems").length;
@@ -58,6 +61,10 @@ export function Portfolio() {
   }, []);
 
   const { weatherClass } = useMemo(() => resolveWeatherState(weather, mode), [weather, mode]);
+  // Show that live weather is live: "Live 29° Clear".
+  const liveLabel = weather && weather.source === "open-meteo" && Number.isFinite(weather.temperature)
+    ? `Live ${Math.round(weather.temperature)}° ${weather.condition === "partly-cloudy" && weather.cloudCover < 40 ? "Fair" : conditionLabels[weather.condition]}`
+    : "Live weather";
 
   return <div className={`site-shell ${weatherClass}${minimal ? " focus-mode" : ""}`}>
     <WeatherCanvas onProjectSelect={(target) => router.push(target === "work" ? "/work" : `/projects/${target}`)} />
@@ -78,7 +85,10 @@ export function Portfolio() {
             id="weather-mode"
             value={mode}
             onChange={(event) => {
-              const nextMode = event.target.value as WeatherMode;
+              const value = event.target.value;
+              // "Use my location" is an action, not a mode: switch to live
+              // weather and ask the browser for a precise position.
+              const nextMode = (value === "locate" ? "auto" : value) as WeatherMode;
               setMode(nextMode);
               if (nextMode === "auto") {
                 refreshLocation();
@@ -86,7 +96,8 @@ export function Portfolio() {
             }}
             aria-label="Weather simulator"
           >
-            {modes.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+            {modes.map((item) => <option value={item.id} key={item.id}>{item.id === "auto" ? liveLabel : item.label}</option>)}
+            <option value="locate">Use my location</option>
           </select>
           <Cloud size={14} />
         </div>

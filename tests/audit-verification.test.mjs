@@ -8,7 +8,7 @@ import { conditionFromCode, moonPhaseAt, solarElevationAt, atmosphereAt } from "
 test("weather: conditionFromCode maps WMO codes correctly", () => {
   assert.equal(conditionFromCode(0), "clear");
   assert.equal(conditionFromCode(1), "partly-cloudy");
-  assert.equal(conditionFromCode(2), "cloudy");
+  assert.equal(conditionFromCode(2), "partly-cloudy");
   assert.equal(conditionFromCode(3), "cloudy");
   assert.equal(conditionFromCode(45), "fog");
   assert.equal(conditionFromCode(48), "fog");
