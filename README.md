@@ -1,39 +1,155 @@
-# ME — Piyush Shukla
+<div align="center">
 
-A weather-reactive portfolio and resume built with Next.js App Router, TypeScript, Tailwind CSS, Motion, and Lenis.
+# ME<span>.</span>
 
-## Multi-page architecture
+**A weather-reactive pixel portfolio and resume for Piyush Shukla.**
 
-- **`/` (Portfolio Home)**: Weather-reactive retro landing page featuring the pixel celestial simulation, engineering highlights gateway, practical tooling matrix, competitive programming profiles, and milestone timeline.
-- **`/work` & `/projects` (Engineering Index)**: Dedicated engineering archive webpage featuring every production build with interactive category tabs (`Systems & low-level`, `AI & full-stack`, and `Game dev & graphics` once a project uses that category), real-time keyword search, and direct links to case studies.
-- **`/projects/[id]` (Technical Case Studies)**: Dedicated deep-dive webpages for each individual system (e.g. `/projects/polyexecution-studio`, `/projects/voyage`) with problem statements, kernel-level containment specs, architecture stages, code snippets, and verified metrics.
-- **`/contact` (Contact & Profile)**: Direct open communication channels and verified profiles.
+The sky behind the page follows the real weather where you are, with pixel sun, moon, clouds, rain, snow and mist.
 
-## Local setup
+<p>
+  <a href="https://zogratis.vercel.app"><img src="https://img.shields.io/badge/LIVE_SITE-zogratis.vercel.app-38BDF8?style=for-the-badge&logo=vercel&logoColor=black" alt="Live site" /></a>
+</p>
+<p>
+  <img src="https://img.shields.io/badge/Next.js_16-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+  <img src="https://img.shields.io/badge/React_19-20232A?style=flat-square&logo=react&logoColor=61DAFB" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS_4-0F172A?style=flat-square&logo=tailwindcss&logoColor=38BDF8" alt="Tailwind CSS 4" />
+  <img src="https://img.shields.io/badge/Motion-0F172A?style=flat-square&logo=framer&logoColor=white" alt="Motion" />
+  <img src="https://img.shields.io/badge/Open--Meteo-0F172A?style=flat-square&logo=icloud&logoColor=4ADE80" alt="Open-Meteo" />
+</p>
 
-1. Create `.env.local` if you wish to configure admin curation, GitHub webhooks, or custom handle credentials:
-   - `ADMIN_TOKEN`: Bearer token for the owner curation drawer.
-   - `GITHUB_WEBHOOK_SECRET`: Webhook signature secret (HMAC SHA-256).
-   - `GITHUB_USERNAME`: Defaults to `piyushshukla11`.
-   - `GITHUB_TOKEN`: Optional GitHub personal access token for higher rate limits.
-   - `STAGING_ENCRYPTION_KEY`: Random 32+ byte secret for project curation encryption.
-   - `KV_REST_API_URL` & `KV_REST_API_TOKEN`: Optional durable KV store (Upstash/Vercel KV).
-   - `NEXT_PUBLIC_SITE_URL`: Optional public origin (e.g. a custom domain) used for the sitemap and link previews. On Vercel the production domain is used when this is unset.
-2. Install dependencies with `npm install`.
-3. Start the development server with `npm run dev` and open `http://localhost:3000`.
+<a href="https://zogratis.vercel.app"><img src="docs/screenshots/home.webp" alt="Portfolio home page at night: pixel moon, stars and the headline 'I push pixels until they push back.'" width="100%" /></a>
 
-Weather data uses Open-Meteo. On first load the site uses the visitor's approximate IP location (falling back to Bengaluru) and does not show a location prompt; precise browser location is used if the visitor already granted it, or requested when they switch the weather menu back to **Live weather**. Use the weather menu to preview conditions without changing the stored location.
+</div>
 
-The competitive profile handles and contact email are optional. Set `NEXT_PUBLIC_LEETCODE_USERNAME`, `NEXT_PUBLIC_CODECHEF_USERNAME`, and `NEXT_PUBLIC_CONTACT_EMAIL` when ready. Competitive problem counts are not fabricated or displayed until a verified stats source is configured.
+## ✦ What's inside
 
-## GitHub curation
+| Feature | What it does |
+|---|---|
+| 🌦️ **Live weather sky** | A canvas scene driven by [Open-Meteo](https://open-meteo.com): real sun position, moon phase, cloud cover, rain, snow and fog for the visitor's location. You can also preview any condition from the header menu. |
+| 🗂️ **Engineering index** | Every project in one archive, with category tabs and keyword search, at `/work`. |
+| 📄 **Case studies** | A page per project covering the problem, architecture, implementation, a code snippet, challenges solved and outcomes. |
+| ⌨️ **Command palette** | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd> to jump anywhere, copy the email address, download the resume or print the page. |
+| 👾 **Pixel intro** | A pixel "ME" that pops in and dissolves block by block, once per visit. It is skipped for visitors who prefer reduced motion. |
+| 🛡️ **Owner curation** | New public GitHub repos wait in a private review queue. They appear on the site only after you approve them. |
+| 🖨️ **Print layout** | A clean, light print stylesheet, so the page doubles as a printable resume. |
 
-Set `GITHUB_USERNAME` (defaults to `piyushshukla11`), `GITHUB_TOKEN` (optional, recommended to raise API limits), `GITHUB_WEBHOOK_SECRET`, and `ADMIN_TOKEN`. Set up a GitHub webhook for `push` and `repository` events, targeting `/api/github/sync`, with the same webhook secret. Repository creation/publication events and pushes only enqueue metadata; they never publish it automatically.
+## ✦ Screenshots
 
-Open the owner drawer with **Ctrl/⌘ + Shift + M**. Enter `ADMIN_TOKEN` to review, customize, approve, or permanently ignore repositories. An authenticated `GET /api/github/sync` performs a full public repository poll and can be called by a scheduled job using `Authorization: Bearer <ADMIN_TOKEN>`.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/home-day.webp" alt="Home page on a clear day with a pixel sun and clouds" /></td>
+    <td width="50%"><img src="docs/screenshots/home-rain.webp" alt="Home page in the rain" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Clear day</sub></td>
+    <td align="center"><sub>Rain</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/work.webp" alt="Engineering index with filters and search" /></td>
+    <td width="50%"><img src="docs/screenshots/case-study.webp" alt="PolyExecution Studio case study page" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Engineering index · <code>/work</code></sub></td>
+    <td align="center"><sub>Case study · <code>/projects/[id]</code></sub></td>
+  </tr>
+</table>
 
-In production, configure durable Upstash/Vercel KV REST credentials (`KV_REST_API_URL`, `KV_REST_API_TOKEN`) and a strong `STAGING_ENCRYPTION_KEY`. Project curation state is encrypted with AES-256-GCM before storage. Production project routes intentionally fail closed if the durable encrypted store is missing. Local development falls back to a permission-restricted JSON file in `data/pipeline.json`.
+<div align="center">
+  <img src="docs/screenshots/mobile.webp" alt="Home page on a phone" width="260" />
+  <br /><sub>On a phone</sub>
+</div>
 
-## Resume export
+## ✦ Pages
 
-Use **Resume PDF** or **⌘/Ctrl + K → Export resume as PDF** and choose Save as PDF in the browser print dialog. The page includes a print-specific layout with the main resume content and hides interactive controls.
+| Route | What it is |
+|---|---|
+| `/` | Home: hero, featured work, tech stack, competitive programming, timeline and contact |
+| `/work`, `/projects` | Engineering index with category tabs and search |
+| `/projects/[id]` | Case study for one project, e.g. [`/projects/voyage`](https://zogratis.vercel.app/projects/voyage) |
+| `/contact` | Email, LinkedIn, GitHub and LeetCode, plus a quick note form that opens Gmail |
+| `/ME.pdf` | The downloadable resume |
+
+## ✦ Getting started
+
+Requires Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+```
+
+| Script | Does |
+|---|---|
+| `npm run dev` | Starts the development server |
+| `npm run build` | Builds for production |
+| `npm start` | Serves the production build |
+| `npm run lint` | Runs ESLint |
+| `npm test` | Runs the Node test suite in `tests/` |
+
+## ✦ Configuration
+
+Everything is optional: the site runs with no environment variables. Put any you need in `.env.local`.
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SITE_URL` | Public origin for the sitemap and link previews. On Vercel the production domain is used when this is unset. |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address (defaults to the built-in one) |
+| `NEXT_PUBLIC_LEETCODE_USERNAME` | LeetCode handle (defaults to the built-in one) |
+| `ADMIN_TOKEN` | Bearer token for the owner curation drawer and the sync endpoint |
+| `GITHUB_USERNAME` | Account to scan for repositories (defaults to `piyushshukla11`) |
+| `GITHUB_TOKEN` | Optional GitHub token for higher API rate limits |
+| `GITHUB_WEBHOOK_SECRET` | HMAC SHA-256 secret for the GitHub webhook |
+| `STAGING_ENCRYPTION_KEY` | A 32-byte-or-longer secret used to encrypt the curation store |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Durable Upstash/Vercel KV store for curation state |
+
+### Weather and location
+
+On first load the site uses the visitor's approximate IP location and falls back to Bengaluru. It never shows a location prompt on its own. Precise browser location is used if the visitor has already allowed it, or asked for only when they switch the weather menu back to **Live weather**. Choosing any other mode in that menu previews it without touching the stored location.
+
+## ✦ GitHub curation
+
+New repositories never go live automatically.
+
+1. Add a GitHub webhook for `push` and `repository` events pointing at `/api/github/sync`, using `GITHUB_WEBHOOK_SECRET`. Events only add repository metadata to the review queue.
+2. Open the owner drawer with <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> and enter `ADMIN_TOKEN`. From there you can approve, customize or permanently ignore each repository.
+3. Approved repositories appear in the engineering index and link to GitHub.
+
+An authenticated `GET /api/github/sync` (`Authorization: Bearer <ADMIN_TOKEN>`) polls all public repositories, so a scheduled job can keep the queue up to date.
+
+> [!IMPORTANT]
+> In production, set `KV_REST_API_URL`, `KV_REST_API_TOKEN` and a strong `STAGING_ENCRYPTION_KEY`. Curation state is encrypted with AES-256-GCM before storage. Without a durable encrypted store the project routes fail closed and serve no curated projects. In local development, state falls back to a permission-restricted file at `data/pipeline.json`.
+
+## ✦ Resume export
+
+- **Resume PDF** in the header, or **Download resume (PDF)** in the command palette, downloads `public/ME.pdf`.
+- **Export page as PDF** in the command palette prints the page with its print stylesheet. Choose *Save as PDF* in the browser's print dialog.
+
+## ✦ Project layout
+
+```text
+app/
+  page.tsx               home
+  work/, projects/       engineering index and case studies
+  contact/               contact page
+  api/                   weather, projects, GitHub sync, admin curation
+  globals.css            all styles, including the print stylesheet
+components/              portfolio, weather canvas, command palette, intro, drawers
+lib/
+  projects.ts            project and case-study content (edit this to add a project)
+  weather*.ts            weather fetching, sky state and clouds
+  github-sync.ts         repository ingestion and webhook verification
+  project-store.ts       encrypted curation store
+public/ME.pdf            the resume
+tests/                   node:test suite
+```
+
+<div align="center">
+  <br />
+  <sub>❖ KEEP ON BUILDING ❖</sub>
+  <br />
+  <a href="https://zogratis.vercel.app">Portfolio</a> ·
+  <a href="https://github.com/piyushshukla11">GitHub</a> ·
+  <a href="https://www.linkedin.com/in/piyush-shukla-dev">LinkedIn</a> ·
+  <a href="https://leetcode.com/u/zogratis_775314/">LeetCode</a>
+</div>
