@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import {
+  ArrowDownToLine,
   ArrowLeft,
   ArrowUpRight,
   Check,
   Code2,
   Copy,
   Github,
+  Layers,
   Linkedin,
   Mail,
   MapPin,
@@ -52,20 +54,27 @@ export default function ContactPage() {
   };
 
   return (
-    <WeatherShell>
+    <WeatherShell className="project-page-shell">
       <div className="contact-page-shell">
 
         {/* Top Header Navigation */}
-        <header className="contact-nav-header">
-          <Link href="/" className="contact-back-link" title="Return to sky & portfolio">
-            <ArrowLeft size={16} />
-            <span>Return to Sky & Work</span>
+        <header className="hud-header">
+        <Link href="/" className="brand-lockup" aria-label="Return to portfolio home">
+          <ArrowLeft size={16} />
+          <span className="wordmark">ME<span>.</span></span>
+          <span className="brand-caption">PIYUSH SHUKLA / CONTACT</span>
+        </Link>
+        <div className="hud-actions">
+          <Link href="/work" className="button button-quiet">
+            <Layers size={13} />
+            <span>Work</span>
           </Link>
-          <div className="contact-brand">
-            <span className="wordmark">ME<span>.</span></span>
-            <span className="brand-caption">PIYUSH SHUKLA / CONTACT & ABOUT</span>
-          </div>
-        </header>
+          <a href="/ME.pdf" download="ME.pdf" className="button button-primary">
+            <ArrowDownToLine size={14} />
+            <span>Resume PDF</span>
+          </a>
+        </div>
+      </header>
 
         <main className="contact-main-content">
           {/* Hero & About Description Section */}
