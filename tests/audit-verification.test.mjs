@@ -389,3 +389,18 @@ test("case studies: challengesSolved is rendered", async () => {
   const pageSrc = fs.readFileSync("app/projects/[id]/page.tsx", "utf8");
   assert.ok(pageSrc.includes("project.challengesSolved.map"));
 });
+
+test("weather-clouds: the sky is the same on every page at the same moment", async () => {
+  const { cloudFieldAt, hashSeed } = await import("../lib/weather-clouds.ts");
+  const seed = hashSeed("sky", "cloudy");
+  const clock = Date.UTC(2026, 11, 10, 12, 0, 0);
+  const pageA = cloudFieldAt(clock, 1440, 900, 8, seed);
+  const pageB = cloudFieldAt(clock, 1440, 900, 8, seed);
+  assert.deepEqual(pageA, pageB, "two pages mounted at the same time must draw identical clouds");
+
+  const later = cloudFieldAt(clock + 1000, 1440, 900, 8, seed);
+  for (let i = 0; i < pageA.length; i++) {
+    if (later[i].x > pageA[i].x) assert.equal(later[i].x - pageA[i].x, pageA[i].speed, "clouds drift at their speed");
+  }
+  assert.notDeepEqual(cloudFieldAt(clock, 1440, 900, 8, hashSeed("sky", "rain")).map((c) => c.y), pageA.map((c) => c.y));
+});

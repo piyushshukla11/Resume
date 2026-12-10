@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useWeather } from "@/components/weather-provider";
 import { resolveWeatherState } from "@/lib/weather-state";
 import {
-  createMinecraftCloudField,
-  createRandomMinecraftCloud,
+  cloudFieldAt,
   getRandomCloudCount,
+  hashSeed,
+  seededRandom,
   type MinecraftCloud,
 } from "@/lib/weather-clouds";
 
@@ -61,12 +62,14 @@ function createSnowflakes(w: number, h: number, count: number): Snowflake[] {
   }));
 }
 
+// Stars are seeded so every page shows the same constellation.
 function createStars(w: number, h: number, count: number): Star[] {
+  const random = seededRandom(hashSeed("stars"));
   return Array.from({ length: count }, () => ({
-    x: Math.random() * w,
-    y: Math.random() * (h * 0.65),
-    phase: Math.random() * Math.PI * 2,
-    armLen: Math.random() > 0.6 ? 3 : 2,
+    x: random() * w,
+    y: random() * (h * 0.65),
+    phase: random() * Math.PI * 2,
+    armLen: random() > 0.6 ? 3 : 2,
   }));
 }
 
@@ -133,23 +136,22 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
     document.addEventListener("visibilitychange", visibility);
     resize();
 
-    // Weather entities (procedurally generated Minecraft cloud field)
-    const cloudCount = getRandomCloudCount({ isCloudy, isRain, isSnow, isFog, isSunny, isNight });
-    const clouds = createMinecraftCloudField(width, height, cloudCount);
+    // Weather entities. The cloud field is a function of the weather and the
+    // wall clock, so all pages and tabs show the same sky at the same moment.
+    const skySeed = hashSeed("sky", condition, isNight ? "night" : "day", isCloudy ? 1 : 0, isRain ? 1 : 0, isSnow ? 1 : 0, isFog ? 1 : 0, isSunny ? 1 : 0);
+    const cloudCount = getRandomCloudCount({ isCloudy, isRain, isSnow, isFog, isSunny, isNight }, seededRandom(skySeed));
+    let clouds: MinecraftCloud[] = [];
     const raindrops = createRaindrops(width, height, 75);
     const splashes: RainSplash[] = [];
     const snowflakes = createSnowflakes(width, height, 65);
-    const stars = createStars(width, height, 50);
+    let stars = createStars(width, height, 50);
 
     let mistOffset = 0;
+    let starsWidth = width;
+    let starsHeight = height;
     let lightningTimer = 0;
     let lightningActive = 0;
     let lightningBolt: { x: number; y: number }[] = [];
-    let shootingStarTimer = 0;
-    let shootingStarActive = false;
-    let shootingStarX = 0;
-    let shootingStarY = 0;
-    let shootingStarProgress = 0;
 
     // =========================================================================
     // 1. RADIANT 16-BIT PIXEL SUN ENGINE
@@ -315,13 +317,6 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       }
 
       for (const c of cloudsList) {
-        c.x += c.speed * dt;
-        if (c.x > w + 40) {
-          // Procedurally re-roll new silhouette, scale, altitude, and speed on wrap-around!
-          const fresh = createRandomMinecraftCloud(w, h, false);
-          Object.assign(c, fresh);
-        }
-
         const cx = Math.round(c.x);
         const cy = Math.round(c.y);
 
@@ -384,6 +379,14 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
 
       const dt = Math.min((time - (previousTime || time)) / 1000, 0.05);
       previousTime = time;
+      // Wall-clock milliseconds: the same value in every page and tab.
+      const clock = performance.timeOrigin + time;
+      clouds = cloudFieldAt(clock, width, height, cloudCount, skySeed);
+      if (starsWidth !== width || starsHeight !== height) {
+        stars = createStars(width, height, 50);
+        starsWidth = width;
+        starsHeight = height;
+      }
 
       ctx.clearRect(0, 0, width, height);
       const calm = reducedMotion || minimal;
@@ -401,7 +404,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       if (isNight) {
         // Draw Twinkling 4-Point Cross Pixel Stars
         for (const st of stars) {
-          const pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(st.phase + time * 0.003));
+          const pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(st.phase + clock * 0.003));
           const sx = Math.round(st.x);
           const sy = Math.round(st.y);
 
@@ -415,35 +418,27 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
           ctx.fillRect(sx, sy + 1, 1, st.armLen);
         }
 
-        // Shooting Star
-        shootingStarTimer += dt;
-        if (shootingStarTimer > 12) {
-          shootingStarActive = true;
-          shootingStarTimer = 0;
-          shootingStarX = Math.random() * (width * 0.7);
-          shootingStarY = Math.random() * (height * 0.25);
-          shootingStarProgress = 0;
-        }
-        if (shootingStarActive) {
-          shootingStarProgress += dt * 3.5;
-          if (shootingStarProgress > 1) {
-            shootingStarActive = false;
-          } else {
-            const curX = shootingStarX + shootingStarProgress * 180;
-            const curY = shootingStarY + shootingStarProgress * 90;
-            const alpha = Math.sin(shootingStarProgress * Math.PI);
-            ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-            ctx.fillRect(Math.round(curX), Math.round(curY), 3, 2);
-            ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.6})`;
-            ctx.fillRect(Math.round(curX - 8), Math.round(curY - 4), 8, 2);
-          }
+        // Shooting Star: one every 12 seconds of wall-clock time, at a seeded spot.
+        const shootingWindow = Math.floor(clock / 12000);
+        const shootingStarProgress = ((clock % 12000) / 1000) * 3.5;
+        if (shootingStarProgress <= 1) {
+          const shootingRandom = seededRandom(hashSeed("shooting-star", shootingWindow));
+          const shootingStarX = shootingRandom() * (width * 0.7);
+          const shootingStarY = shootingRandom() * (height * 0.25);
+          const curX = shootingStarX + shootingStarProgress * 180;
+          const curY = shootingStarY + shootingStarProgress * 90;
+          const alpha = Math.sin(shootingStarProgress * Math.PI);
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+          ctx.fillRect(Math.round(curX), Math.round(curY), 3, 2);
+          ctx.fillStyle = `rgba(186, 230, 253, ${alpha * 0.6})`;
+          ctx.fillRect(Math.round(curX - 8), Math.round(curY - 4), 8, 2);
         }
 
         // Draw Moon
         drawPixelMoon(celestialX, celestialY);
       } else {
         // Draw Sun (full radiance in sunny; soft diffuse disc in cloudy/rain/fog)
-        drawPixelSun(celestialX, celestialY, time, calm, isCloudy || isRain || isFog || isSnow);
+        drawPixelSun(celestialX, celestialY, clock, calm, isCloudy || isRain || isFog || isSnow);
       }
 
       // -----------------------------------------------------------------------
@@ -538,7 +533,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       if (isSnow && !calm) {
         for (const s of snowflakes) {
           s.y += s.vy * dt;
-          s.x += Math.sin(s.phase + time * 0.0016) * 16 * dt;
+          s.x += Math.sin(s.phase + clock * 0.0016) * 16 * dt;
           if (s.y > height + 8) {
             s.y = -8;
             s.x = Math.random() * width;
@@ -563,7 +558,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       // LAYER 4: MIST / FOG BANDS
       // -----------------------------------------------------------------------
       if (isFog && !calm) {
-        mistOffset += 12 * dt;
+        mistOffset = (clock / 1000) * 12;
         const bands = [
           { y: height * 0.22, h: 36, speed: 1.0, alpha: 0.12 },
           { y: height * 0.44, h: 48, speed: 0.7, alpha: 0.10 },
