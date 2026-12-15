@@ -185,7 +185,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
     // =========================================================================
     const drawPixelSun = (scx: number, scy: number, t: number, isCalm: boolean, overcast: boolean) => {
       // A square block sun with a soft square glow.
-      const u = scape?.unit ?? 4;
+      const u = 4; // the sun and moon keep their chunky block size
       const half = u * (width < 768 ? 7 : 9);
       const pulse = isCalm ? 0 : Math.sin(t * 0.0015) * 0.5 + 0.5;
       const rings = overcast ? 2 : 4;
@@ -205,7 +205,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
 
     const drawPixelMoon = (mcx: number, mcy: number) => {
       // A square block moon with crater blocks.
-      const u = scape?.unit ?? 4;
+      const u = 4; // the sun and moon keep their chunky block size
       const half = u * (width < 768 ? 6 : 7);
       ctx.fillStyle = "rgba(186, 212, 240, 0.08)";
       ctx.fillRect(mcx - half - u * 4, mcy - half - u * 4, (half + u * 4) * 2, (half + u * 4) * 2);

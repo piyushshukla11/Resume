@@ -235,27 +235,38 @@ function renderSitter(p: number, dpr: number, blink: boolean, hand: number, grad
 // ---------------------------------------------------------------------------
 // The block-built cherry tree, side view
 // ---------------------------------------------------------------------------
-// Blocks as [column, row] with row 0 on the ground; column 0 is the trunk.
-
-const TREE_LOG: Array<[number, number]> = [
-  [0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [1, 4], [-1, 4], [2, 5], [-2, 5],
+// The crown, drawn top row first; the trunk stands under the middle column.
+// L leaves, d leaves in the crown's own shadow, . empty. Rows 4-7 are open
+// space where the trunk and branches show.
+const TREE = [
+  "..LLLLL..",
+  ".LLLLLLL.",
+  "LLLLLLLLL",
+  "LLdddddLL",
+  ".........",
+  ".........",
+  ".........",
+  ".........",
 ];
-const TREE_LEAVES: Array<[number, number]> = [];
-for (let c = -3; c <= -1; c++) TREE_LEAVES.push([c, 4]);
-for (let c = 2; c <= 4; c++) TREE_LEAVES.push([c, 4]);
-for (let c = -4; c <= 4; c++) TREE_LEAVES.push([c, 5]);
-for (let c = -4; c <= 4; c++) TREE_LEAVES.push([c, 6]);
-for (let c = -2; c <= 3; c++) TREE_LEAVES.push([c, 7]);
-// Pink leaves hanging below the crown: [column, length in texels].
-const TREE_HANGING: Array<[number, number]> = [[-4, 5], [-3, 3], [-2, 6], [2, 4], [3, 7], [4, 3]];
+const TREE_MIN_C = -4;
+// Wood as strokes, in blocks from the foot of the trunk (x right, y up):
+// [x0, y0, x1, y1, width at start, width at end].
+const TREE_WOOD: Array<[number, number, number, number, number, number]> = [
+  [0, 0, 0.12, 3.1, 0.95, 0.78],
+  [0.05, 2.6, -2.3, 4.5, 0.6, 0.34],
+  [0.1, 2.8, 2.4, 4.6, 0.6, 0.34],
+  [0.1, 3.0, 0.45, 5.2, 0.52, 0.3],
+  [0, 0.1, -0.75, 0, 0.42, 0.2],
+  [0, 0.1, 0.7, 0, 0.42, 0.2],
+];
 
 function renderTree(bp: number, dpr: number, grade: (c: RGB) => RGB, snowy: boolean) {
-  const t = bp / 8; // texel size
-  const minC = -4;
-  const maxC = 4;
-  const rows = 8;
-  const width = (maxC - minC + 1) * bp;
-  const height = rows * bp + bp; // room for hanging leaves
+  const T = 16; // texels per block side
+  const t = bp / T;
+  const rows = TREE.length;
+  const colsN = TREE[0].length;
+  const width = colsN * bp;
+  const height = rows * bp + bp; // room for hanging blossom
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(width * dpr);
   canvas.height = Math.ceil(height * dpr);
@@ -264,48 +275,100 @@ function renderTree(bp: number, dpr: number, grade: (c: RGB) => RGB, snowy: bool
   const log = BLOCKS.cherryLog.map((c) => grade(hex(c)));
   const leaves = BLOCKS.blossom.map((c) => grade(hex(c)));
   const snow = BLOCKS.snow.map((c) => grade(hex(c)));
-  const leafSet = new Set(TREE_LEAVES.map(([c, r]) => `${c},${r}`));
-  const toX = (c: number) => (c - minC) * bp;
-  const toY = (r: number) => (rows - 1 - r) * bp;
-  const put = (x: number, y: number, color: RGB) => {
+  const at = (r: number, c: number) => (r < 0 || r >= rows || c < 0 || c >= colsN ? "." : TREE[r][c]);
+  const put = (x: number, y: number, color: RGB, w = t, h = t) => {
     ctx.fillStyle = css(color);
-    ctx.fillRect(x, y, t, t);
+    ctx.fillRect(x, y, w, h);
   };
-  for (const [c, r] of TREE_LOG) {
-    for (let ty = 0; ty < 8; ty++) {
-      for (let tx = 0; tx < 8; tx++) {
-        // Bark: vertical grain, lighter on the sunny right side.
-        let color = log[Math.floor(hash4(c, r, tx, ty) * 3)];
-        if (tx % 3 === 0) color = log[3];
-        if (tx >= 6) color = scale(color, 1.12);
-        put(toX(c) + tx * t, toY(r) + ty * t, color);
+  // Leaves in the crown's shadow go behind the wood.
+  const drawLeaves = (onlyShadow: boolean) => {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < colsN; c++) {
+        const kind = at(r, c);
+        if (kind === "." || (kind === "d") !== onlyShadow) continue;
+        const x0 = c * bp;
+        const y0 = r * bp;
+        const shadow = kind === "d";
+        const openAbove = at(r - 1, c) === "." ;
+        const openBelow = at(r + 1, c) === "." || at(r + 1, c) === "W";
+        const openLeft = at(r, c - 1) === ".";
+        const openRight = at(r, c + 1) === ".";
+        for (let ty = 0; ty < T; ty++) {
+          for (let tx = 0; tx < T; tx++) {
+            // Blossom grows in little clumps of 2x2 texels.
+            const clump = hash4(c * 7 + (tx >> 1), r * 7 + (ty >> 1), 3, 1);
+            let level = 0.35 + clump * 0.5;
+            // Sun from the upper right; the underside and the inside are darker.
+            level += (tx / T) * 0.12 - (ty / T) * 0.18;
+            if (openAbove && ty < 3) level += 0.22;
+            if (openBelow && ty > T - 4) level -= 0.25;
+            if (shadow) level -= 0.42;
+            // Ragged outer edges: some edge texels are missing.
+            const edge = (openAbove && ty < 2) || (openLeft && tx < 2) || (openRight && tx > T - 3) || (openBelow && ty > T - 3);
+            if (edge && hash4(c, r, tx, ty) < 0.45) continue;
+            if (hash4(r, c, tx >> 1, ty >> 1) < 0.07) level -= 0.35; // gaps in the crown
+            const ordered = [leaves[3], leaves[1], leaves[0], leaves[2], leaves[4]]; // dark to light
+            let color = ordered[Math.max(0, Math.min(4, Math.floor(clamp(level) * 4.99)))];
+            if (snowy && openAbove && (ty < 3 || (ty === 3 && clump > 0.5))) color = snow[Math.floor(clump * 4)];
+            put(x0 + tx * t, y0 + ty * t, color);
+          }
+        }
+        // Blossom hanging below the crown's lower edge.
+        if (openBelow && !shadow) {
+          for (let k = 0; k < 3; k++) {
+            if (hash2(c, k, 11) < 0.35) continue;
+            const tx = 2 + Math.floor(hash2(c, k, 12) * (T - 4));
+            const len = 2 + Math.floor(hash2(c, k, 13) * 7);
+            for (let j = 0; j < len; j++) {
+              put(x0 + tx * t, y0 + bp + j * t, j % 3 === 2 ? leaves[0] : leaves[1]);
+              if (j < len - 2) put(x0 + (tx + 1) * t, y0 + bp + j * t, leaves[2]);
+            }
+          }
+        }
       }
     }
-  }
-  for (const [c, r] of TREE_LEAVES) {
-    const exposedTop = !leafSet.has(`${c},${r + 1}`);
-    const exposedBottom = !leafSet.has(`${c},${r - 1}`);
-    for (let ty = 0; ty < 8; ty++) {
-      for (let tx = 0; tx < 8; tx++) {
-        const h = hash4(c, r, tx, ty);
-        let color = leaves[Math.floor(h * 5)];
-        // Gaps in the leaves show the darker inside of the crown.
-        if (hash4(r, c, ty, tx) < 0.12) color = scale(leaves[3], 0.72);
-        if (exposedBottom && ty >= 6) color = scale(color, 0.85);
-        if (snowy && exposedTop && (ty < 2 || (ty === 2 && h < 0.5))) color = snow[Math.floor(h * 4)];
-        put(toX(c) + tx * t, toY(r) + ty * t, color);
+  };
+
+  drawLeaves(true);
+  // Trunk and branches: tapered strokes of bark, lit on the sunny right.
+  const footX = (-TREE_MIN_C + 0.5) * bp;
+  const groundY = rows * bp;
+  const texCols = Math.ceil(width / t);
+  const texRows = Math.ceil(height / t);
+  for (let gy = 0; gy < texRows; gy++) {
+    for (let gx = 0; gx < texCols; gx++) {
+      const px = ((gx + 0.5) * t - footX) / bp;
+      const py = (groundY - (gy + 0.5) * t) / bp;
+      let best: { side: number; along: number } | null = null;
+      for (const [x0, y0, x1, y1, w0, w1] of TREE_WOOD) {
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const len2 = dx * dx + dy * dy;
+        const k = clamp(((px - x0) * dx + (py - y0) * dy) / len2);
+        const qx = x0 + dx * k;
+        const qy = y0 + dy * k;
+        const half = (w0 + (w1 - w0) * k) / 2;
+        const ex = px - qx;
+        const ey = py - qy;
+        const d = Math.hypot(ex, ey);
+        if (d > half) continue;
+        // Which side of the stroke: +1 toward the light (right), -1 away.
+        const len = Math.sqrt(len2);
+        const side = ((ex * dy - ey * dx) / len / half) * (dy >= 0 ? 1 : -1);
+        best = { side: -side, along: k * len };
+        break;
       }
+      if (!best) continue;
+      const grain = hash4(Math.round(best.side * 4), Math.floor(best.along * 6), 5, 3);
+      let color = log[Math.floor(grain * 3)];
+      if (best.side > 0.45) color = scale(color, 1.2);
+      else if (best.side < -0.5) color = scale(log[3], 0.9);
+      if (Math.abs(best.side) > 0.92) color = scale(log[3], 0.75);
+      put(gx * t, gy * t, color);
     }
   }
-  for (const [c, len] of TREE_HANGING) {
-    const startRow = leafSet.has(`${c},4`) ? 4 : 5;
-    for (let k = 0; k < len; k++) {
-      const tx = 2 + Math.floor(hash2(c, k, 7) * 4);
-      put(toX(c) + tx * t, toY(startRow) + bp + k * t, leaves[k % 2 === 0 ? 1 : 0]);
-      if (k < len - 2) put(toX(c) + (tx + 1) * t, toY(startRow) + bp + k * t, leaves[2]);
-    }
-  }
-  return { canvas, width, height, minC, rows };
+  drawLeaves(false);
+  return { canvas, width, height, minC: TREE_MIN_C, rows };
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +413,8 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
   const W = width;
   const H = height;
   const mobile = W < 768;
-  const u = W >= 2000 ? 5 : W >= 1100 ? 4 : W >= 768 ? 3 : 2;
+  // Screen pixels per scene pixel: small, so the scene stays sharp.
+  const u = W >= 2200 ? 3 : W >= 768 ? 2 : 1;
   const snowy = scene.weather === "snow";
   const foggy = scene.weather === "fog";
 
@@ -430,7 +494,7 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
 
   // The tree and character stand here; the ground around them stays flat.
   const gutter = (W - Math.min(1120, W - 80)) / 2;
-  const treeX = Math.round(mobile ? W * 0.12 + 3 * bp : Math.max(3.6 * bp, gutter - bp * 0.4));
+  const treeX = Math.round(mobile ? 4.1 * bp : Math.max(4.3 * bp, gutter - bp * 0.4));
   const treeWorldX = worldX(treeX + bp / 2, zc);
   // The river: from the foot of the hills to the lower right.
   const riverX = (z: number) => {
@@ -604,7 +668,7 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
   if (!snowy) {
     const grass = tex.grass;
     const flowers = tex.flowers;
-    const count = Math.round((W / u) * 0.35);
+    const count = Math.round((W / 4) * 0.35);
     for (let n = 0; n < count; n++) {
       const z = 11 + Math.pow(noise(n, 1), 1.2) * (zHills - 11);
       const sx = noise(n, 2) * W;
@@ -666,7 +730,7 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
       height: SITTER.length * texel,
       texel,
     },
-    canopy: { x: treeX + bp / 2, y: seatY - 6 * bp, w: 9 * bp, h: 3 * bp },
+    canopy: { x: treeX + bp / 2, y: seatY - 6.5 * bp, w: 8 * bp, h: 3 * bp },
     river,
   };
 }
@@ -721,12 +785,12 @@ export function drawAmbientLife(ctx: CanvasRenderingContext2D, scape: Landscape,
       const lap = Math.floor(clock / period);
       const baseY = H * (0.16 + noise(lap, 1) * 0.12);
       for (let b = 0; b < 4; b++) {
-        const x = -60 + p * (W + 120) - b * u * 7;
-        const y = baseY + (b % 2 === 0 ? b : -b) * u * 2;
+        const x = -60 + p * (W + 120) - b * 28;
+        const y = baseY + (b % 2 === 0 ? b : -b) * 8;
         const up = Math.floor(clock / 220 + b) % 2 === 0;
         ctx.fillStyle = "rgba(30,38,52,0.75)";
         const pts = up ? [[0, 0], [1, 1], [2, 1], [3, 0]] : [[0, 1], [1, 1], [2, 1], [3, 1]];
-        for (const [dx, dy] of pts) ctx.fillRect(Math.round(x / u) * u + dx * u, Math.round(y / u) * u + dy * u, u, u);
+        for (const [dx, dy] of pts) ctx.fillRect(Math.round(x / 4) * 4 + dx * 4, Math.round(y / 4) * 4 + dy * 4, 4, 4);
       }
     }
   }
@@ -735,17 +799,17 @@ export function drawAmbientLife(ctx: CanvasRenderingContext2D, scape: Landscape,
   const petals = scene.weather === "rain" ? 5 : scene.weather === "snow" ? 3 : 16;
   const petalColors = BLOCKS.blossom.map((c) => scape.grade(hex(c)));
   const floorY = scape.groundAt(0);
-  const size = Math.max(u, Math.round(scape.sitter.texel / u) * u);
+  const size = scape.sitter.texel;
   for (let k = 0; k < petals; k++) {
     const period = 9000 + noise(k, 1) * 7000;
     const p = ((clock + noise(k, 2) * period) % period) / period;
     const startX = canopy.x + (noise(k, 3) - 0.5) * canopy.w;
     const startY = canopy.y + noise(k, 4) * canopy.h;
-    const x = startX + p * canopy.w * 1.2 + Math.sin(p * 9 + k) * u * 5;
-    const landY = floorY - u * 2 + noise(k, 5) * u * 8;
+    const x = startX + p * canopy.w * 1.2 + Math.sin(p * 9 + k) * 20;
+    const landY = floorY - 8 + noise(k, 5) * 32;
     const y = startY + p * Math.max(0, landY - startY);
     ctx.fillStyle = css(petalColors[k % petalColors.length], p > 0.9 ? (1 - p) / 0.1 : 1);
-    ctx.fillRect(Math.round(x / u) * u, Math.round(y / u) * u, size, size);
+    ctx.fillRect(Math.round(x / size) * size, Math.round(y / size) * size, size, size);
   }
 
   if (scene.night && (scene.weather === "clear" || scene.weather === "cloudy")) {
@@ -755,7 +819,7 @@ export function drawAmbientLife(ctx: CanvasRenderingContext2D, scape: Landscape,
       const y = floorY - canopy.h * 0.5 + Math.sin(t * (0.33 + k * 0.05) + k * 2.7) * canopy.h * 0.4;
       const pulse = 0.5 + 0.5 * Math.sin(t * (1.3 + k * 0.2) + k);
       ctx.fillStyle = `rgba(217, 249, 157, ${0.25 + pulse * 0.65})`;
-      ctx.fillRect(Math.round(x / u) * u, Math.round(y / u) * u, u, u);
+      ctx.fillRect(Math.round(x / 4) * 4, Math.round(y / 4) * 4, 4, 4);
     }
   }
 }
