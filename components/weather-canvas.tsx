@@ -10,7 +10,7 @@ import {
   seededRandom,
   type MinecraftCloud,
 } from "@/lib/weather-clouds";
-import { buildLandscape, drawAmbientLife, drawSitter, type Landscape, type Scene } from "@/lib/pixel-landscape";
+import { buildLandscape, cloudSprite, drawAmbientLife, drawSitter, mistBand, type Landscape, type Scene } from "@/lib/pixel-landscape";
 
 type Raindrop = {
   x: number;
@@ -77,7 +77,10 @@ function createStars(w: number, h: number, count: number): Star[] {
 export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectId: string) => void } = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const { weather, mode, minimal } = useWeather();
+  const { weather, mode, minimal, loading } = useWeather();
+  // Build the scene once the real weather is known (or failed to load), not
+  // for the placeholder first.
+  const sceneReady = !loading || weather !== null || mode !== "auto";
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isDialogueOpen, setIsDialogueOpen] = useState(false);
 
@@ -135,7 +138,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false; // strictly crisp pixel art
-      if (!scape || scape.width !== width || scape.height !== height || canvas.width !== scape.back.width) {
+      if (sceneReady && (!scape || scape.width !== width || scape.height !== height || scape.dpr !== dpr)) {
         scape = buildLandscape(width, height, dpr, scene);
       }
     };
@@ -304,7 +307,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
     };
 
     // =========================================================================
-    // 3. MINECRAFT VOXEL CLOUD ENGINE (Authentic 3D Block Slabs)
+    // 3. CLOUDS
     // =========================================================================
     const drawMinecraftClouds = (
       cloudsList: MinecraftCloud[],
@@ -317,62 +320,13 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       ctx.save();
       ctx.globalAlpha = opacityMultiplier;
 
-      // Minecraft 3D voxel color palettes
-      let topColor = "#ffffff";
-      let bodyColor = "#e2e8f0";
-      let shadowColor = "#64748b";
-      let seamColor = "rgba(148, 163, 184, 0.4)";
-
-      if (palette === "storm") {
-        topColor = "#64748b";
-        bodyColor = "#334155";
-        shadowColor = "#0f172a";
-        seamColor = "rgba(15, 23, 42, 0.6)";
-      } else if (palette === "night") {
-        topColor = "rgba(186, 230, 253, 0.85)";
-        bodyColor = "rgba(30, 41, 59, 0.88)";
-        shadowColor = "rgba(15, 23, 42, 0.95)";
-        seamColor = "rgba(51, 65, 85, 0.5)";
-      } else if (palette === "snow") {
-        topColor = "#f8fafc";
-        bodyColor = "#cbd5e1";
-        shadowColor = "#94a3b8";
-        seamColor = "rgba(100, 116, 139, 0.4)";
-      }
-
+      // Puffy pixel clouds, pre-rendered per shape and reused every frame.
+      const unit = scape?.unit ?? 4;
       for (const c of cloudsList) {
-        const cx = Math.round(c.x);
-        const cy = Math.round(c.y);
-
-        for (const b of c.blocks) {
-          const bx = Math.round(cx + b.gridX * c.cellW);
-          const by = Math.round(cy + b.gridY * c.cellH);
-          const bw = Math.round(b.gridW * c.cellW);
-          const bh = Math.round(b.gridH * c.cellH);
-
-          // 1. Bottom shadow face (underside of Minecraft voxel slab)
-          ctx.fillStyle = shadowColor;
-          ctx.fillRect(bx, by, bw, bh);
-
-          // 2. Front vertical face (body thickness of the block)
-          if (bh > 4) {
-            ctx.fillStyle = bodyColor;
-            ctx.fillRect(bx, by, bw, bh - 4);
-          }
-
-          // 3. Top face highlight (sunlit upper plane of Minecraft block)
-          ctx.fillStyle = topColor;
-          ctx.fillRect(bx, by, bw, 3);
-
-          // 4. Subtle inner voxel grid lines (block unit seams)
-          ctx.fillStyle = seamColor;
-          for (let gx = 1; gx < b.gridW; gx++) {
-            ctx.fillRect(bx + gx * c.cellW, by + 3, 1, bh - 7);
-          }
-          for (let gy = 1; gy < b.gridH; gy++) {
-            ctx.fillRect(bx, by + gy * c.cellH, bw, 1);
-          }
-        }
+        const sprite = cloudSprite(c, palette, unit, dpr);
+        const x = Math.round((c.x - sprite.pad) / unit) * unit;
+        const y = Math.round((c.y - sprite.pad) / unit) * unit;
+        ctx.drawImage(sprite.canvas, x, y, sprite.w, sprite.h);
       }
 
       ctx.restore();
@@ -413,7 +367,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       }
 
       ctx.clearRect(0, 0, width, height);
-      if (scape) ctx.drawImage(scape.back, 0, 0, width, height);
+      if (scape) ctx.drawImage(scape.back, 0, 0, scape.drawW, scape.drawH);
       const calm = reducedMotion || minimal;
       const isMobile = width < 768;
 
@@ -463,7 +417,12 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         drawPixelMoon(celestialX, celestialY);
       } else {
         // Draw Sun (full radiance in sunny; soft diffuse disc in cloudy/rain/fog)
-        drawPixelSun(celestialX, celestialY, clock, calm, isCloudy || isRain || isFog || isSnow);
+        // Behind cloud, rain, snow or mist the sun is only a pale disc.
+        const overcast = isCloudy || isRain || isFog || isSnow;
+        ctx.save();
+        if (overcast) ctx.globalAlpha = isRain ? 0.35 : 0.55;
+        drawPixelSun(celestialX, celestialY, clock, calm, overcast);
+        ctx.restore();
       }
 
       // -----------------------------------------------------------------------
@@ -490,7 +449,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       // LAYER 2b: BLOCK LANDSCAPE (mountains, hills, the hill, tree and character)
       // -----------------------------------------------------------------------
       if (scape) {
-        ctx.drawImage(scape.land, 0, 0, width, height);
+        ctx.drawImage(scape.land, 0, 0, scape.drawW, scape.drawH);
         drawSitter(ctx, scape, clock, calm);
         drawAmbientLife(ctx, scape, clock, calm);
       }
@@ -594,19 +553,21 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       // -----------------------------------------------------------------------
       if (isFog && !calm) {
         mistOffset = (clock / 1000) * 12;
+        const unit = scape?.unit ?? 4;
         const bands = [
-          { y: height * 0.22, h: 36, speed: 1.0, alpha: 0.12 },
-          { y: height * 0.44, h: 48, speed: 0.7, alpha: 0.10 },
-          { y: height * 0.66, h: 54, speed: 1.2, alpha: 0.14 },
-          { y: height * 0.88, h: 40, speed: 0.9, alpha: 0.15 },
+          { y: height * 0.36, h: height * 0.1, speed: 0.6, alpha: 0.32 },
+          { y: height * 0.58, h: height * 0.12, speed: 1.0, alpha: 0.4 },
+          { y: height * 0.72, h: height * 0.1, speed: 1.4, alpha: 0.5 },
         ];
         for (const b of bands) {
-          const shift = (mistOffset * b.speed) % (width + 240);
-          ctx.fillStyle = `rgba(203, 213, 225, ${b.alpha})`;
-          for (let x = -240 + shift; x < width + 120; x += 70) {
-            const wave = Math.sin((x + mistOffset) * 0.006) * 6;
-            ctx.fillRect(Math.round(x), Math.round(b.y + wave), 60, b.h);
+          const band = mistBand(width, b.h, unit, dpr, "rgb(203, 213, 225)");
+          const shift = Math.round(((mistOffset * b.speed) % band.w) / unit) * unit;
+          ctx.save();
+          ctx.globalAlpha = b.alpha;
+          for (let x = shift - band.w; x < width; x += band.w) {
+            ctx.drawImage(band.canvas, x, Math.round(b.y / unit) * unit, band.w, band.h);
           }
+          ctx.restore();
         }
       }
     };
@@ -620,7 +581,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [minimal, reducedMotion, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny, active.windSpeed, cloudCover]);
+  }, [sceneReady, minimal, reducedMotion, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny, active.windSpeed, cloudCover]);
 
   return (
     <div
