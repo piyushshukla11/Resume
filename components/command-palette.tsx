@@ -28,6 +28,7 @@ export function CommandPalette({ open, onClose, email, onToggleFocus }: { open: 
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
+  const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const visible = commands.filter((command) => `${command.label} ${command.hint}`.toLowerCase().includes(query.toLowerCase()));
 
@@ -35,6 +36,7 @@ export function CommandPalette({ open, onClose, email, onToggleFocus }: { open: 
     if (open) {
       const frame = requestAnimationFrame(() => {
         setQuery("");
+        setActive(0);
         inputRef.current?.focus();
       });
       return () => cancelAnimationFrame(frame);
@@ -64,9 +66,14 @@ export function CommandPalette({ open, onClose, email, onToggleFocus }: { open: 
       {open && <>
         <motion.button className="palette-scrim" aria-label="Close command palette" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
         <motion.div className="command-palette" role="dialog" aria-modal="true" aria-label="Command palette" initial={{ opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.98 }}>
-          <div className="palette-search"><Search size={18} /><input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Where do you want to go?" aria-label="Search commands" /><kbd>ESC</kbd></div>
-          <div className="palette-items">{visible.map((command) => <button key={command.label} className="palette-item" onClick={() => void run(command)}><span className="palette-icon">{command.type === "section" ? <Command size={15} /> : command.type === "email" ? copied ? <Check size={15} /> : <AtSign size={15} /> : command.type === "print" ? <ArrowDownToLine size={15} /> : <ArrowUpRight size={15} />}</span><span className="palette-label"><strong>{command.label}</strong><small>{command.type === "email" && copied ? "Copied" : command.type === "email" && !email ? "Set NEXT_PUBLIC_CONTACT_EMAIL to enable" : command.hint}</small></span><span className="palette-key">↵</span></button>)}{visible.length === 0 && <p className="palette-empty">No matching commands.</p>}</div>
-          <div className="palette-footer"><span>Navigate with search</span><span><kbd>⌘</kbd> <kbd>K</kbd> to open</span></div>
+          <div className="palette-search"><Search size={18} /><input ref={inputRef} value={query} onChange={(event) => { setQuery(event.target.value); setActive(0); }} onKeyDown={(event) => {
+            // Arrow keys move the highlight; Enter runs the highlighted command.
+            if (event.key === "ArrowDown") { event.preventDefault(); setActive((index) => Math.min(index + 1, visible.length - 1)); }
+            if (event.key === "ArrowUp") { event.preventDefault(); setActive((index) => Math.max(index - 1, 0)); }
+            if (event.key === "Enter" && visible[active]) { event.preventDefault(); void run(visible[active]); }
+          }} placeholder="Where do you want to go?" aria-label="Search commands" aria-controls="palette-items" aria-activedescendant={visible[active] ? `palette-item-${active}` : undefined} role="combobox" aria-expanded="true" /><kbd>ESC</kbd></div>
+          <div className="palette-items" id="palette-items" role="listbox">{visible.map((command, index) => <button key={command.label} id={`palette-item-${index}`} role="option" aria-selected={index === active} className={`palette-item${index === active ? " is-active" : ""}`} onMouseEnter={() => setActive(index)} onClick={() => void run(command)}><span className="palette-icon">{command.type === "section" ? <Command size={15} /> : command.type === "email" ? copied ? <Check size={15} /> : <AtSign size={15} /> : command.type === "print" ? <ArrowDownToLine size={15} /> : <ArrowUpRight size={15} />}</span><span className="palette-label"><strong>{command.label}</strong><small>{command.type === "email" && copied ? "Copied" : command.type === "email" && !email ? "Set NEXT_PUBLIC_CONTACT_EMAIL to enable" : command.hint}</small></span><span className="palette-key">↵</span></button>)}{visible.length === 0 && <p className="palette-empty">No matching commands.</p>}</div>
+          <div className="palette-footer"><span>↑ ↓ to move · ↵ to run</span><span><kbd>⌘</kbd> <kbd>K</kbd> to open</span></div>
         </motion.div>
       </>}
     </AnimatePresence>

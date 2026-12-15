@@ -1,14 +1,15 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { WeatherMode, WeatherSnapshot } from "@/lib/weather";
+import { conditionFromCode, type WeatherMode, type WeatherSnapshot } from "@/lib/weather";
 import type { WeatherContextValue } from "@/lib/weather-state";
 
 const WeatherContext = createContext<WeatherContextValue | null>(null);
 const MODE_KEY = "me-weather-mode";
 const MINIMAL_KEY = "me-minimal-mode";
 const LOCATION_KEY = "me-location-override";
+const REFRESH_MS = 15 * 60 * 1000;
 
 export function WeatherProvider({ children }: { children: ReactNode }) {
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
@@ -16,9 +17,12 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [minimal, setMinimalState] = useState(false);
+  // The last request, so the periodic refresh asks for the same place.
+  const lastRequest = useRef<{ coordinates?: { latitude: number; longitude: number }; label?: string }>({});
 
   const load = useCallback(async (coordinates?: { latitude: number; longitude: number }, label?: string) => {
     setLoading(true);
+    lastRequest.current = { coordinates, label };
     try {
       const query = coordinates ? "?lat=" + coordinates.latitude + "&lon=" + coordinates.longitude + (label ? "&label=" + encodeURIComponent(label) : "") : "";
       const response = await fetch(`/api/weather${query}`, { cache: "no-store" });
@@ -34,13 +38,7 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
             const directData = await directRes.json();
             const cur = directData.current;
             const code = cur.weather_code;
-            const isRain = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(code) || cur.precipitation > 0;
-            const isSnow = [71, 73, 75, 77, 85, 86].includes(code);
-            const isThunder = [95, 96, 99].includes(code);
-            const isFog = code === 45 || code === 48;
-            const isCloudy = code === 2 || code === 3;
-            const isPartly = code === 1;
-            const condition = isThunder ? "thunderstorm" : isSnow ? "snow" : isRain ? "rain" : isFog ? "fog" : isCloudy ? "cloudy" : isPartly ? "partly-cloudy" : "clear";
+            const condition = conditionFromCode(code);
 
             setWeather({
               ...data,
@@ -114,8 +112,20 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
     void load(location, "Manual location");
   }, [load]);
 
+  // Keep live weather current while the page stays open.
   useEffect(() => {
-    const savedMode = localStorage.getItem(MODE_KEY) as WeatherMode | null;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const { coordinates, label } = lastRequest.current;
+      void load(coordinates, label);
+    }, REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    // A preview mode lasts for this visit only; a new visit starts on live weather.
+    localStorage.removeItem(MODE_KEY);
+    const savedMode = sessionStorage.getItem(MODE_KEY) as WeatherMode | null;
     const savedMinimal = localStorage.getItem(MINIMAL_KEY) === "true";
     queueMicrotask(() => {
       if (savedMode && ["auto", "rain", "clear-day", "clear-night", "cloudy", "snow", "mist"].includes(savedMode)) {
@@ -138,7 +148,7 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
 
   const setMode = useCallback((next: WeatherMode) => {
     setModeState(next);
-    localStorage.setItem(MODE_KEY, next);
+    sessionStorage.setItem(MODE_KEY, next);
   }, []);
 
   const setMinimal = useCallback((next: boolean) => {

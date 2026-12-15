@@ -414,7 +414,7 @@ button { color: inherit; }
   box-shadow: 2px 2px 0 #020617;
 }
 .weather-control select {
-  max-width: 115px;
+  max-width: 160px;
   appearance: none;
   padding: 8px 24px 8px 10px;
   border: 0;
@@ -1498,7 +1498,7 @@ main textarea,
 .palette-search input::placeholder { color: #64748b; }
 .palette-items { max-height: 55vh; overflow: auto; padding: 6px; }
 .palette-item { display: flex; width: 100%; align-items: center; gap: 11px; padding: 10px; border: 0; border-radius: 0; background: transparent; text-align: left; cursor: pointer; }
-.palette-item:hover, .palette-item:focus-visible { outline: none; background: rgba(56, 189, 248, 0.15); }
+.palette-item:hover, .palette-item:focus-visible, .palette-item.is-active { outline: none; background: rgba(56, 189, 248, 0.15); }
 .palette-icon { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border: 2px solid #334155; border-radius: 0; color: #38bdf8; background: #091220; }
 .palette-label { display: grid; flex: 1; gap: 4px; }
 .palette-label strong { color: #f8fafc; font-family: var(--font-pixel-heading); font-size: 11px; font-weight: 700; }
@@ -2819,10 +2819,8 @@ main textarea,
 .contact-page-shell {
   position: relative;
   min-height: 100vh;
-  background:
-    radial-gradient(circle at 65% 25%, rgba(56, 189, 248, 0.35), transparent 60%),
-    radial-gradient(circle at 20% 65%, rgba(74, 222, 128, 0.2), transparent 60%),
-    linear-gradient(180deg, #0b2545 0%, #134074 35%, #0e3b6e 70%, #081c34 100%);
+  /* The weather sky from WeatherShell shows through, as on every other page. */
+  background: transparent;
   color: var(--paper);
   overflow-x: hidden;
   padding-bottom: 70px;
@@ -3144,15 +3142,15 @@ main textarea,
 }
 
 .channel-mailto-fallback {
-  color: #64748b;
-  font: 8px var(--font-pixel-heading);
+  color: #94a3b8;
+  font: 9px var(--font-pixel-heading);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   transition: color 0.15s ease;
 }
 
 .channel-mailto-fallback:hover {
-  color: #94a3b8;
+  color: #e2e8f0;
   text-decoration: underline;
 }
 
@@ -3357,4 +3355,10 @@ main textarea,
 @media print {
   .work-section, .stack-section, .competitive-section, .experience-section { break-inside: auto; }
   .pixel-intro-overlay, .weather-canvas, .index-launchpad-row, .gateway-view-all, .celestial-anchor { display: none !important; }
+}
+
+/* Contact page shares the site's floating HUD header, so leave room for it. */
+.contact-page-shell .contact-main-content { padding-top: 130px; }
+@media (max-width: 720px) {
+  .contact-page-shell .contact-main-content { padding-top: 96px; }
 }
