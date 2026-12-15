@@ -96,6 +96,7 @@ Everything is optional: the site runs with no environment variables. Put any you
 | `NEXT_PUBLIC_SITE_URL` | Public origin for the sitemap and link previews. On Vercel the production domain is used when this is unset. |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address (defaults to the built-in one) |
 | `NEXT_PUBLIC_LEETCODE_USERNAME` | LeetCode handle (defaults to the built-in one) |
+| `NEXT_PUBLIC_X_URL` | Your X profile URL; adds X to the character's link menu |
 | `ADMIN_TOKEN` | Bearer token for the owner curation drawer and the sync endpoint |
 | `GITHUB_USERNAME` | Account to scan for repositories (defaults to `piyushshukla11`) |
 | `GITHUB_TOKEN` | Optional GitHub token for higher API rate limits |
@@ -110,6 +111,7 @@ Everything is optional: the site runs with no environment variables. Put any you
 - The menu shows the live reading (e.g. *Live 29° Clear*), and the weather refreshes every 15 minutes while the page is open.
 - Preview modes (Rain, Snow, …) last only for the current visit; a new visit starts on live weather.
 - The sky is calculated from the weather and the clock, so every page and tab shows the same scene at the same moment.
+- Click the character under the cherry tree: he turns to you and shows LinkedIn, GitHub and Mail (and X, if `NEXT_PUBLIC_X_URL` is set).
 
 ## ✦ GitHub curation
 

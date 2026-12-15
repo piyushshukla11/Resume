@@ -182,6 +182,35 @@ const SITTER = [
   "..PPPPPPPPPPPPKKK.",
   "..ppppppppppppkkk.",
 ];
+// Head rows for when they turn toward you: three-quarter, then facing front
+// (with the pupils looking ahead, left or right).
+export type SitterHead = "side" | "three" | "front";
+const HEAD_THREE = [
+  "HHHHHHHH",
+  "HHHHHHHH",
+  "HHHSSSSH",
+  "HHSBBSBB",
+  "HHSWESWE",
+  "HsSSSSSS",
+  "HHSSSMMS",
+  "hSSSSSSs",
+];
+const frontHead = (eyes: string) => [
+  "HHHHHHHH",
+  "HHHHHHHH",
+  "HSSSSSSH",
+  "SBBSSBBS",
+  eyes,
+  "SSSSSSSS",
+  "SSSMMSSS",
+  "sSSSSSSs",
+];
+const HEAD_FRONT: Record<number, string[]> = {
+  [-1]: frontHead("SEWSSEWS"),
+  0: frontHead("SWESSEWS"),
+  1: frontHead("SWESSWES"),
+};
+
 const SITTER_COLORS: Record<string, string> = {
   H: "#2a1b12",
   h: "#1a100a",
@@ -204,7 +233,16 @@ const SITTER_COLORS: Record<string, string> = {
   G: "#bfe9ff",
 };
 
-function renderSitter(p: number, dpr: number, blink: boolean, hand: number, grade: (c: RGB) => RGB, glow: number) {
+function renderSitter(
+  p: number,
+  dpr: number,
+  blink: boolean,
+  hand: number,
+  grade: (c: RGB) => RGB,
+  glow: number,
+  head: SitterHead = "side",
+  gaze = 0
+) {
   const rows = SITTER.length;
   const cols = SITTER[0].length;
   const canvas = document.createElement("canvas");
@@ -215,6 +253,7 @@ function renderSitter(p: number, dpr: number, blink: boolean, hand: number, grad
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       let key = SITTER[r][c];
+      if (r < 8 && c < 8 && head !== "side") key = (head === "three" ? HEAD_THREE : HEAD_FRONT[gaze])[r][c];
       if (key === ".") continue;
       if (blink && (key === "W" || key === "E")) key = "s";
       let row = r;
@@ -224,7 +263,7 @@ function renderSitter(p: number, dpr: number, blink: boolean, hand: number, grad
       const tint = 0.95 + hash2(r, c, 5) * 0.1;
       let base = key === "G" ? hex(SITTER_COLORS[key]) : grade(hex(SITTER_COLORS[key]));
       // The laptop screen lights the face and hands.
-      if ((key === "S" || key === "s" || key === "q") && c >= 4) base = mix(base, hex("#bfe9ff"), glow * (key === "q" ? 0.5 : 1));
+      if ((key === "S" || key === "s" || key === "q") && c >= 4 && (head === "side" || r >= 8)) base = mix(base, hex("#bfe9ff"), glow * (key === "q" ? 0.5 : 1));
       ctx.fillStyle = css(scale(base, tint));
       ctx.fillRect(c * p, row * p, p, p);
     }
@@ -389,7 +428,14 @@ export interface Landscape {
   grade: (c: RGB) => RGB;
   surfaceY: (x: number) => number;
   groundAt: (x: number) => number;
-  sitter: { x: number; y: number; frames: HTMLCanvasElement[]; width: number; height: number; texel: number };
+  sitter: {
+    x: number;
+    y: number;
+    frame: (head: SitterHead, gaze: number, blink: boolean, hand: number) => HTMLCanvasElement;
+    width: number;
+    height: number;
+    texel: number;
+  };
   canopy: { x: number; y: number; w: number; h: number };
   river: Array<{ y: number; x0: number; x1: number }>;
 }
@@ -699,12 +745,17 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
   // ---- the cherry tree and the character, in the foreground ----
   const tree = renderTree(bp, dpr, grade, snowy);
   const glow = scene.night ? 0.28 : 0.06;
-  const frames = [
-    renderSitter(texel, dpr, false, 0, grade, glow),
-    renderSitter(texel, dpr, false, 1, grade, glow),
-    renderSitter(texel, dpr, true, 0, grade, glow),
-    renderSitter(texel, dpr, true, 1, grade, glow),
-  ];
+  // Character frames are drawn on first use and kept.
+  const frameCache = new Map<string, HTMLCanvasElement>();
+  const frame = (head: SitterHead, gaze: number, blink: boolean, hand: number) => {
+    const key = `${head}:${gaze}:${blink ? 1 : 0}:${hand}`;
+    let canvas = frameCache.get(key);
+    if (!canvas) {
+      canvas = renderSitter(texel, dpr, blink, hand, grade, glow, head, gaze);
+      frameCache.set(key, canvas);
+    }
+    return canvas;
+  };
 
   const plainsTop = eyeY + (camH * f) / zHills;
   return {
@@ -725,7 +776,7 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
     sitter: {
       x: treeX + bp,
       y: seatY - SITTER.length * texel,
-      frames,
+      frame,
       width: SITTER[0].length * texel,
       height: SITTER.length * texel,
       texel,
@@ -744,13 +795,22 @@ export function drawForeground(ctx: CanvasRenderingContext2D, scape: Landscape) 
   ctx.drawImage(fore.canvas, fore.x, fore.y, fore.w, fore.h);
 }
 
-export function drawSitter(ctx: CanvasRenderingContext2D, scape: Landscape, clock: number, calm: boolean) {
+// `head` and `gaze` let the page turn their head toward the viewer.
+export function drawSitter(
+  ctx: CanvasRenderingContext2D,
+  scape: Landscape,
+  clock: number,
+  calm: boolean,
+  head: SitterHead = "side",
+  gaze = 0
+) {
   const { sitter } = scape;
   const blink = !calm && clock % 4300 < 140;
-  // Every 16 seconds they stop typing for a few seconds.
-  const pausing = calm || clock % 16000 > 12500;
+  // Every 16 seconds they stop typing for a few seconds, and they stop when
+  // they turn to look at you.
+  const pausing = calm || head !== "side" || clock % 16000 > 12500;
   const hand = pausing ? 0 : Math.floor(clock / 180) % 2;
-  ctx.drawImage(sitter.frames[(blink ? 2 : 0) + hand], sitter.x, sitter.y, sitter.width, sitter.height);
+  ctx.drawImage(sitter.frame(head, gaze, blink, hand), sitter.x, sitter.y, sitter.width, sitter.height);
   // The screen flickers with scrolling code and lights their face.
   const p = sitter.texel;
   const tick = calm ? 0 : Math.floor(clock / 300);

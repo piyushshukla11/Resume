@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Github, Linkedin, Mail } from "lucide-react";
 import { useWeather } from "@/components/weather-provider";
 import { resolveWeatherState } from "@/lib/weather-state";
 import {
@@ -10,7 +11,32 @@ import {
   seededRandom,
   type MinecraftCloud,
 } from "@/lib/weather-clouds";
-import { buildLandscape, cloudSprite, drawAmbientLife, drawForeground, drawSitter, mistBand, type Landscape, type Scene } from "@/lib/pixel-landscape";
+import { buildLandscape, cloudSprite, drawAmbientLife, drawForeground, drawSitter, mistBand, type Landscape, type Scene, type SitterHead } from "@/lib/pixel-landscape";
+import { SOCIAL_LINKS, type SocialLink } from "@/lib/social";
+
+// Where the character sits on screen, so clicks on them can be caught.
+type CharBox = { x: number; y: number; w: number; h: number; headX: number; headY: number; texel: number };
+
+const SOCIAL_ICONS: Record<SocialLink["id"], React.ReactNode> = {
+  linkedin: <Linkedin size={18} />,
+  github: <Github size={18} />,
+  x: <span className="character-option-x">𝕏</span>,
+  mail: <Mail size={18} />,
+};
+
+// True when the point is on page content that should keep its own clicks:
+// anything interactive, or a panel with a solid background over the scene.
+function coveredByContent(target: Element | null) {
+  if (!target) return false;
+  if (target.closest("a, button, input, select, textarea, label, summary, [role=button], [tabindex]")) return true;
+  for (let el: Element | null = target; el && el !== document.body; el = el.parentElement) {
+    if (el.classList.contains("site-shell")) break;
+    const bg = getComputedStyle(el).backgroundColor;
+    const alpha = bg.startsWith("rgba") ? Number(bg.slice(bg.lastIndexOf(",") + 1, -1)) : bg === "transparent" ? 0 : 1;
+    if (alpha > 0.4) return true;
+  }
+  return false;
+}
 
 type Raindrop = {
   x: number;
@@ -83,6 +109,57 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
   const sceneReady = !loading || weather !== null || mode !== "auto";
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isDialogueOpen, setIsDialogueOpen] = useState(false);
+  const [charBox, setCharBox] = useState<CharBox | null>(null);
+  const [charOpen, setCharOpen] = useState(false);
+  const [charHover, setCharHover] = useState(false);
+  // When the menu opened or closed, so the canvas can turn their head.
+  const charPose = useRef({ open: false, at: -Infinity });
+  const charMenuRef = useRef<HTMLElement>(null);
+  const charButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    charPose.current = { open: charOpen, at: performance.timeOrigin + performance.now() };
+    if (!charOpen) return;
+    const first = window.setTimeout(() => charMenuRef.current?.querySelector("a")?.focus({ preventScroll: true }), 320);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setCharOpen(false);
+        charButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(first);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [charOpen]);
+
+  // Clicking the character (where no page content sits on top) opens the menu.
+  useEffect(() => {
+    if (!charBox) return;
+    const inside = (x: number, y: number) =>
+      x >= charBox.x && x <= charBox.x + charBox.w && y >= charBox.y && y <= charBox.y + charBox.h;
+    const onClick = (event: MouseEvent) => {
+      if (charOpen || !inside(event.clientX, event.clientY)) return;
+      if (coveredByContent(event.target as Element)) return;
+      setCharOpen(true);
+    };
+    let hovering = false;
+    const onMove = (event: MouseEvent) => {
+      const over = inside(event.clientX, event.clientY) && !coveredByContent(event.target as Element);
+      if (over === hovering) return;
+      hovering = over;
+      document.documentElement.classList.toggle("is-over-character", over);
+      setCharHover(over);
+    };
+    document.addEventListener("click", onClick);
+    document.addEventListener("mousemove", onMove, { passive: true });
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("mousemove", onMove);
+      document.documentElement.classList.remove("is-over-character");
+    };
+  }, [charBox, charOpen]);
 
   // Esc closes the sun/moon profile card.
   useEffect(() => {
@@ -140,6 +217,19 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       ctx.imageSmoothingEnabled = false; // strictly crisp pixel art
       if (sceneReady && (!scape || scape.width !== width || scape.height !== height || scape.dpr !== dpr)) {
         scape = buildLandscape(width, height, dpr, scene);
+        const s = scape.sitter;
+        const box: CharBox = {
+          x: s.x,
+          y: s.y,
+          w: s.width * 0.75,
+          h: s.height,
+          headX: s.x + 4 * s.texel,
+          headY: s.y + 4 * s.texel,
+          texel: s.texel,
+        };
+        queueMicrotask(() =>
+          setCharBox((prev) => (prev && prev.x === box.x && prev.y === box.y && prev.h === box.h ? prev : box))
+        );
       }
     };
 
@@ -363,7 +453,18 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       if (scape) {
         ctx.drawImage(scape.land, 0, 0, scape.drawW, scape.drawH);
         drawForeground(ctx, scape);
-        drawSitter(ctx, scape, clock, calm);
+        // Clicked: turn the head toward the viewer, then glance around.
+        const pose = charPose.current;
+        const since = clock - pose.at;
+        let head: SitterHead = "side";
+        let gaze = 0;
+        if (pose.open) {
+          head = since < 140 ? "three" : "front";
+          if (since > 900 && !calm) gaze = [-1, 0, 1, 0][Math.floor((since - 900) / 650) % 4];
+        } else if (since < 140) {
+          head = "three";
+        }
+        drawSitter(ctx, scape, clock, calm, head, gaze);
         drawAmbientLife(ctx, scape, clock, calm);
       }
 
@@ -496,7 +597,9 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
     };
   }, [sceneReady, minimal, reducedMotion, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny, active.windSpeed, cloudCover]);
 
+  const radius = charBox ? Math.max(100, charBox.texel * 24) : 0;
   return (
+    <>
     <div
       ref={wrapRef}
       aria-hidden="false"
@@ -595,5 +698,72 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         )}
       </div>
     </div>
+
+    {charBox && (
+      <>
+        {/* Keyboard access; mouse clicks are caught by the page listener. */}
+        <button
+          ref={charButtonRef}
+          type="button"
+          className="character-hotspot"
+          style={{ left: charBox.x, top: charBox.y, width: charBox.w, height: charBox.h }}
+          aria-label="Say hi to Piyush and see where to find him"
+          aria-expanded={charOpen}
+          onClick={() => setCharOpen((open) => !open)}
+        />
+        {charHover && !charOpen && (
+          <span className="character-bubble" style={{ left: charBox.headX, top: charBox.y - 10 }} aria-hidden="true">
+            SAY HI
+          </span>
+        )}
+        {charOpen && (
+          <>
+            <div
+              className="character-scrim"
+              onClick={() => setCharOpen(false)}
+              aria-hidden="true"
+              // Dim the page but keep a spotlight on him.
+              style={{
+                background: `radial-gradient(circle at ${charBox.headX}px ${charBox.headY + charBox.h * 0.25}px, transparent 0, transparent ${radius * 0.75}px, rgba(2, 6, 12, 0.42) ${radius * 1.9}px)`,
+              }}
+            />
+            <nav
+              ref={charMenuRef}
+              className="character-menu"
+              aria-label="Find Piyush on"
+              style={{ left: charBox.headX, top: charBox.headY }}
+            >
+              <span className="character-bubble is-open" style={{ top: -radius - 82 }}>
+                HI! FIND ME ON
+              </span>
+              {SOCIAL_LINKS.map((link, index) => {
+                const count = SOCIAL_LINKS.length;
+                const angle = ((-168 + (count > 1 ? (index * 156) / (count - 1) : 78)) * Math.PI) / 180;
+                const style = {
+                  "--dx": `${Math.round(Math.cos(angle) * radius)}px`,
+                  "--dy": `${Math.round(Math.sin(angle) * radius)}px`,
+                  "--delay": `${200 + index * 70}ms`,
+                } as CSSProperties;
+                return (
+                  <a
+                    key={link.id}
+                    className="character-option"
+                    style={style}
+                    href={link.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => setCharOpen(false)}
+                  >
+                    <span className="character-option-icon">{SOCIAL_ICONS[link.id]}</span>
+                    <span className="character-option-label">{link.label}</span>
+                  </a>
+                );
+              })}
+            </nav>
+          </>
+        )}
+      </>
+    )}
+    </>
   );
 }
