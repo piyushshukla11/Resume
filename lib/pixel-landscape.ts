@@ -1,7 +1,7 @@
-// Block-built scene behind every page.
-//   Left:  an isometric slab of ground with a cherry blossom tree and a
-//          character sitting under it with a laptop.
-//   Right: an empty grassy hill in front of snow-covered mountains.
+// Pixel scenery behind every page, seen from the side: a wide meadow running
+// to a low horizon, snow-covered mountains across the whole view, and on the
+// left a cherry blossom tree with a character leaning on it, laptop on their
+// lap, looking out at the mountains.
 // The static scene is a pure function of the viewport size and the weather and
 // is drawn once into offscreen canvases. The animated bits (the character,
 // falling petals, fireflies) are drawn each frame from the wall clock, so every
@@ -28,7 +28,7 @@ const css = (c: RGB, alpha = 1) =>
     ? `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`
     : `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${alpha})`;
 
-// Small deterministic hash: the same texel always gets the same colour.
+// Small deterministic hash: the same pixel always gets the same colour.
 function noise(...values: number[]) {
   let h = 2166136261;
   for (const v of values) {
@@ -39,21 +39,20 @@ function noise(...values: number[]) {
   h = Math.imul(h ^ (h >>> 16), 2246822507);
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-const frac = (v: number) => v - Math.floor(v);
-const pick = (list: RGB[], r: number) => list[Math.min(list.length - 1, Math.floor(r * list.length))];
+const pick = (list: RGB[], r: number) => list[Math.min(list.length - 1, Math.max(0, Math.floor(r * list.length)))];
 
 // ---------------------------------------------------------------------------
 // Palettes
 // ---------------------------------------------------------------------------
 
 const SKY: Record<SceneWeather, [string, string]> = {
-  clear: ["#123f7d", "#6aa7e6"],
-  cloudy: ["#1a2735", "#52677c"],
-  rain: ["#0b131d", "#2e4054"],
-  snow: ["#1b2739", "#7890aa"],
-  fog: ["#1c2836", "#71808f"],
+  clear: ["#123f7d", "#7db4ea"],
+  cloudy: ["#1a2735", "#566b80"],
+  rain: ["#0b131d", "#304256"],
+  snow: ["#1b2739", "#7a92ac"],
+  fog: ["#1c2836", "#74838f"],
 };
-const NIGHT_SKY: [string, string] = ["#030814", "#1a2c52"];
+const NIGHT_SKY: [string, string] = ["#030814", "#1b2d54"];
 
 const GRADE: Record<SceneWeather, { tint: string; amount: number; dim: number }> = {
   clear: { tint: "#ffffff", amount: 0, dim: 1 },
@@ -65,42 +64,36 @@ const GRADE: Record<SceneWeather, { tint: string; amount: number; dim: number }>
 const NIGHT_GRADE = { tint: "#08122b", amount: 0.58 };
 
 const BASE = {
-  grass: ["#5fa03a", "#6bad44", "#518c31", "#79b84d"],
+  meadow: ["#5c9c39", "#62a23d", "#57953a", "#68a842"],
   snow: ["#eef3f8", "#e1e8f1", "#ffffff", "#d5dfeb"],
-  dirt: ["#7b5334", "#87603f", "#6b462a", "#93704c"],
-  stone: ["#7c8087", "#898d93", "#6d7177", "#61656b"],
-  bark: ["#5b3a2e", "#4b2f25", "#6a4536", "#3f2720"],
-  blossom: ["#f9a8d4", "#f7b6da", "#f472b6", "#fbcfe8", "#ec9ac6"],
-  blossomDeep: "#d9539a",
+  bark: ["#6b4a3c", "#5a3d31", "#4a3128", "#3a2620"],
+  blossom: ["#b83d7a", "#d9539a", "#ec7fb8", "#f7a8d0", "#fcd3e6"],
   rockLit: ["#5d6a7e", "#667388", "#566376"],
   rockShade: ["#323b4c", "#394355", "#2c3443"],
   snowLit: ["#f8fafc", "#eef3f9", "#ffffff"],
   snowShade: ["#c4d1e1", "#b8c7da", "#cdd9e7"],
   pine: ["#24452f", "#2b5238", "#1f3b29"],
-  hill: ["#4f8f37", "#5a9b3f", "#47832f", "#63a547"],
+  flowers: ["#ffffff", "#f2c94c", "#f7a8d0", "#d94b3d", "#a5b4fc"],
 };
 
-// The character: an original pixel figure in a hoodie, sitting cross-legged
-// and facing the viewer with a laptop on their lap. 16 x 18 cells.
+// The character in side profile: an original pixel figure in a hoodie, back
+// against the tree, legs stretched out and a laptop on their lap, facing
+// right toward the mountains. 16 x 14 cells.
 const SITTER = [
-  "     HHHHHH     ",
-  "    HHHHHHHH    ",
-  "    HHSSSSHH    ",
-  "    HSSSSSSH    ",
-  "    SESSSSES    ",
-  "    SSSSSSSS    ",
-  "     SSssSS     ",
-  "      ssss      ",
-  "    JJJJJJJJ    ",
-  "   JJJJJJJJJJ   ",
-  "  JJlLLLLLLlJJ  ",
-  "  JJlLLLLLLlJJ  ",
-  "  jJlLLgLLLlJj  ",
-  "  jjlLLLLLLljj  ",
-  "   SKKKKKKKKS   ",
-  " PPPPPPPPPPPPPP ",
-  "PPPpPPPPPPPPpPPP",
-  "BBB          BBB",
+  " HHHHH          ",
+  "HHHHHHH         ",
+  "HHHHSSH         ",
+  "HHHsSES         ",
+  "HHHsSSSS        ",
+  " HHsSSS         ",
+  "jj sSs      G   ",
+  "jJJJJJ      Gl  ",
+  "JJJJJJJJ    Gl  ",
+  "JJJJJJJjj   Gl  ",
+  "JJJJJJJjjSS Gl  ",
+  " JJJJJjLLLLLLLLK",
+  " PPPPPPPPPPPPPPK",
+  " PpppppppppppppK",
 ];
 const SITTER_COLORS: Record<string, string> = {
   H: "#2a1d17",
@@ -109,87 +102,13 @@ const SITTER_COLORS: Record<string, string> = {
   E: "#1a1a1a",
   J: "#2f7fa3",
   j: "#245f7a",
-  l: "#5b6573",
-  L: "#a3acb8",
-  g: "#4ade80",
-  K: "#374151",
   P: "#2e3b52",
   p: "#232d3f",
-  B: "#e5e7eb",
+  K: "#e5e7eb",
+  L: "#9aa3ad",
+  l: "#4b5563",
+  G: "#7dd3fc",
 };
-
-// ---------------------------------------------------------------------------
-// Isometric box rasteriser
-// ---------------------------------------------------------------------------
-
-type Face = "top" | "left" | "right";
-type Shader = (i: number, j: number, k: number, face: Face) => RGB | null;
-interface Iso {
-  ox: number;
-  oy: number;
-  a: number; // half the width of a tile; a tile is 2a wide and a tall
-  u: number; // screen pixel size
-  width: number;
-  height: number;
-}
-
-// Projects world (i, j, k) to the screen. k is up, in tiles.
-const project = (iso: Iso, i: number, j: number, k: number) => ({
-  x: iso.ox + (i - j) * iso.a,
-  y: iso.oy + ((i + j) * iso.a) / 2 - k * iso.a,
-});
-
-// Fills the three visible faces of a box pixel by pixel by mapping each screen
-// pixel back to world coordinates, so the textures stay crisp at any size.
-function rasterBox(
-  ctx: CanvasRenderingContext2D,
-  iso: Iso,
-  i0: number,
-  j0: number,
-  k0: number,
-  ni: number,
-  nj: number,
-  nk: number,
-  shade: Shader
-) {
-  const { a, u } = iso;
-  const { x: cx, y: cy } = project(iso, i0, j0, k0 + nk);
-  const x0 = Math.max(0, Math.floor((cx - nj * a) / u) * u);
-  const x1 = Math.min(iso.width, cx + ni * a);
-  const y0 = Math.max(0, Math.floor(cy / u) * u);
-  const y1 = Math.min(iso.height, cy + ((ni + nj) * a) / 2 + nk * a);
-  const split = cx + (ni - nj) * a;
-  let last = "";
-  for (let px = x0; px < x1; px += u) {
-    const X = px + u / 2;
-    for (let py = y0; py < y1; py += u) {
-      const Y = py + u / 2;
-      const su = (X - cx) / a;
-      const sv = (Y - cy) / (a / 2);
-      const fi = (su + sv) / 2;
-      const fj = (sv - su) / 2;
-      let color: RGB | null = null;
-      if (fi >= 0 && fi < ni && fj >= 0 && fj < nj) {
-        color = shade(i0 + fi, j0 + fj, k0 + nk, "top");
-      } else if (X < split) {
-        const s = (X - (cx - nj * a)) / a;
-        const d = (Y - (cy + (nj * a) / 2 + (s * a) / 2)) / a;
-        if (s >= 0 && s < ni && d >= 0 && d < nk) color = shade(i0 + s, j0 + nj, k0 + nk - d, "left");
-      } else {
-        const t = (cx + ni * a - X) / a;
-        const d = (Y - (cy + (ni * a) / 2 + (t * a) / 2)) / a;
-        if (t >= 0 && t < nj && d >= 0 && d < nk) color = shade(i0 + ni, j0 + t, k0 + nk - d, "right");
-      }
-      if (!color) continue;
-      const style = css(color);
-      if (style !== last) {
-        ctx.fillStyle = style;
-        last = style;
-      }
-      ctx.fillRect(px, py, u, u);
-    }
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Scene
@@ -205,17 +124,16 @@ export interface Landscape {
   grade: (c: RGB) => RGB;
   surfaceY: (x: number) => number;
   groundAt: (x: number) => number;
-  sitter: { x: number; y: number };
+  sitter: { x: number; y: number; px: number };
   canopy: { x: number; y: number; w: number; h: number };
 }
 
 export function buildLandscape(width: number, height: number, dpr: number, scene: Scene): Landscape {
-  const mobile = width < 768;
-  const u = width >= 2000 ? 5 : width >= 1100 ? 4 : width >= 768 ? 3 : 2;
-  const a = 16 * u;
-  const snowy = scene.weather === "snow";
   const W = width;
   const H = height;
+  const mobile = W < 768;
+  const u = W >= 2000 ? 5 : W >= 1100 ? 4 : W >= 768 ? 3 : 2;
+  const snowy = scene.weather === "snow";
 
   // ---- colour grading ----
   const weatherGrade = GRADE[scene.weather];
@@ -266,11 +184,22 @@ export function buildLandscape(width: number, height: number, dpr: number, scene
 
   const land = makeCanvas();
   const ctx = land.ctx;
+  let lastStyle = "";
+  const plot = (x: number, y: number, color: RGB, w = u, h = u) => {
+    const style = css(color);
+    if (style !== lastStyle) {
+      ctx.fillStyle = style;
+      lastStyle = style;
+    }
+    ctx.fillRect(x, y, w, h);
+  };
 
-  // ---- snow-covered mountains ----
-  const mountainBase = H * (mobile ? 0.8 : 0.86);
+  // Low horizon: the meadow is a thin, wide band, so the mountains fill the view.
+  const horizonY = Math.floor((H * (mobile ? 0.8 : 0.77)) / u) * u;
+
+  // ---- snow-covered mountains across the whole view ----
   type Peak = { x: number; h: number };
-  const drawRange = (peaks: Peak[], hazeAmount: number, seed: number) => {
+  const drawRange = (peaks: Peak[], hazeAmount: number, seed: number, base: number) => {
     const rockLit = graded(BASE.rockLit).map((c) => mix(c, haze, hazeAmount));
     const rockShade = graded(BASE.rockShade).map((c) => mix(c, haze, hazeAmount));
     const snowLit = graded(BASE.snowLit).map((c) => mix(c, haze, hazeAmount * 0.7));
@@ -279,11 +208,11 @@ export function buildLandscape(width: number, height: number, dpr: number, scene
       let top = Infinity;
       let ownerIdx = -1;
       peaks.forEach((p, idx) => {
-        const hw = p.h * 1.35;
+        const hw = p.h * 1.4;
         const d = Math.abs(px - p.x);
         if (d > hw) return;
         const jag = (noise(px / (u * 2), seed, idx) - 0.5) * u * 3 + Math.sin(px * 0.031 + idx) * u * 2;
-        const y = mountainBase - p.h * (1 - d / hw) + jag;
+        const y = base - p.h * (1 - d / hw) + jag;
         if (y < top) {
           top = y;
           ownerIdx = idx;
@@ -292,232 +221,275 @@ export function buildLandscape(width: number, height: number, dpr: number, scene
       if (ownerIdx < 0) continue;
       const peak = peaks[ownerIdx];
       const topY = Math.floor(top / u) * u;
-      // Light comes from the upper left; the ridge wanders a little.
+      // Light comes from the sun on the upper right; the ridge wanders a little.
       const ridge = peak.x + Math.sin(px * 0.02 + ownerIdx) * u * 3;
-      const lit = px < ridge;
-      const peakTop = mountainBase - peak.h;
+      const lit = px > ridge;
+      const peakTop = base - peak.h;
       const snowLine =
         peakTop +
-        peak.h * (snowy ? 0.75 : 0.5) +
+        peak.h * (snowy ? 0.78 : 0.52) +
         Math.sin(px * 0.045 + ownerIdx * 2) * u * 5 +
         (noise(px / u, 3, seed) - 0.5) * u * 6;
-      for (let py = topY; py < mountainBase + u; py += u) {
+      for (let py = topY; py < base + u; py += u) {
         const r = noise(px / u, py / u, seed);
         const inSnow = py < snowLine ? r > 0.012 : r < Math.max(0, 0.28 - (py - snowLine) / (peak.h * 0.25));
-        // Texture in 2x2 pixel texels, and brighter close to the ridge.
         const tex = noise(Math.floor(px / (u * 2)), Math.floor(py / (u * 2)), seed, inSnow ? 1 : 2);
         let color = inSnow ? pick(lit ? snowLit : snowShade, tex) : pick(lit ? rockLit : rockShade, tex);
         const nearRidge = Math.max(0, 1 - Math.abs(px - ridge) / (peak.h * 0.5));
         color = lit ? mix(color, [255, 255, 255], nearRidge * 0.12) : scale(color, 1 - nearRidge * 0.08);
         if (py === topY && lit) color = mix(color, [255, 255, 255], 0.25);
-        ctx.fillStyle = css(color);
-        ctx.fillRect(px, py, u, u);
+        plot(px, py, color);
       }
     }
   };
+  const tall = mobile ? 0.34 : 0.5;
   drawRange(
     [
-      { x: W * 0.3, h: H * 0.3 },
-      { x: W * 0.52, h: H * 0.44 },
-      { x: W * 0.7, h: H * 0.37 },
-      { x: W * 0.88, h: H * 0.49 },
-      { x: W * 1.06, h: H * 0.36 },
+      { x: W * 0.12, h: H * tall * 0.62 },
+      { x: W * 0.34, h: H * tall * 0.84 },
+      { x: W * 0.56, h: H * tall * 0.74 },
+      { x: W * 0.76, h: H * tall },
+      { x: W * 0.98, h: H * tall * 0.8 },
     ],
-    0.5,
-    21
+    0.48,
+    21,
+    horizonY
   );
   // Haze between the ranges, dithered so it has no hard edge.
   for (let n = 0; n < 5; n++) {
     ctx.fillStyle = css(haze, 0.08 + n * 0.05);
-    const y = mountainBase - H * 0.16 + n * u * 8;
-    for (let x = (n % 2) * u; x < W; x += u * 2) ctx.fillRect(x, y, u, u * 8);
+    lastStyle = "";
+    const y = horizonY - H * 0.15 + n * u * 7;
+    for (let x = (n % 2) * u; x < W; x += u * 2) ctx.fillRect(x, y, u, u * 7);
   }
   drawRange(
     [
-      { x: W * 0.46, h: H * 0.24 },
-      { x: W * 0.64, h: H * 0.33 },
-      { x: W * 0.8, h: H * 0.27 },
-      { x: W * 0.97, h: H * 0.31 },
+      { x: W * 0.24, h: H * tall * 0.46 },
+      { x: W * 0.46, h: H * tall * 0.6 },
+      { x: W * 0.66, h: H * tall * 0.5 },
+      { x: W * 0.88, h: H * tall * 0.64 },
     ],
-    0.08,
-    37
+    0.1,
+    37,
+    horizonY + u
   );
 
-  // Snowy pines at the foot of the mountains.
+  // Low, hazy foothills along the horizon, topped with a line of pines.
   {
-    const pine = graded(BASE.pine).map((c) => mix(c, haze, 0.25));
-    const snowTip = mix(grade(hex(BASE.snowLit[0])), haze, 0.2);
-    for (let n = 0; n < 26; n++) {
-      const x = Math.floor((W * (0.36 + (n / 26) * 0.7) + (noise(n, 5) - 0.5) * a) / u) * u;
-      const size = Math.round(5 + noise(n, 6) * 5);
-      const baseY = mountainBase + u * 2 - noise(n, 7) * u * 6;
-      for (let tier = 0; tier < size; tier++) {
-        const half = Math.ceil((tier + 2) / 2);
-        const y = Math.floor((baseY - (size - tier) * u * 2) / u) * u;
-        for (let dx = -half; dx <= half; dx++) {
-          const tip = tier % 3 === 0 && Math.abs(dx) <= half - 1;
-          ctx.fillStyle = css(tip ? snowTip : pick(pine, noise(n, tier, dx)));
-          ctx.fillRect(x + dx * u, y, u, u * 2);
-        }
-      }
-    }
-  }
-
-  // ---- the empty hill on the right ----
-  const hillTop: number[] = [];
-  {
-    const shades = graded(snowy ? BASE.snow : BASE.hill);
-    const rim = mix(shades[3], [255, 255, 255], snowy ? 0.1 : 0.18);
-    const peakX = W * (mobile ? 0.85 : 0.78);
+    const hills = graded(snowy ? BASE.snow : BASE.meadow).map((c) => mix(scale(c, 0.85), haze, 0.45));
+    const pine = graded(BASE.pine).map((c) => mix(c, haze, 0.4));
+    const snowTip = mix(grade(hex(BASE.snowLit[0])), haze, 0.3);
+    const hillTop: number[] = [];
     for (let px = 0, c = 0; px < W; px += u, c++) {
-      const t = (px - peakX) / (W * 0.3);
-      const y = H * (mobile ? 0.9 : 0.86) - H * 0.12 * Math.exp(-t * t) - Math.sin(px * 0.004) * H * 0.012;
-      const top = Math.floor(y / (u * 2)) * u * 2;
+      const rise = H * 0.03 * (0.55 + 0.45 * Math.sin(px * 0.0045 + 1.3)) + H * 0.012 * Math.sin(px * 0.013);
+      const top = Math.floor((horizonY - Math.max(u, rise)) / u) * u;
       hillTop[c] = top;
-      for (let py = top; py < H; py += u) {
-        const depthT = (py - top) / (H - top + 1);
-        let color = pick(shades, noise(px / u, py / u, 61));
-        if (py < top + u * 2) color = rim;
-        else color = scale(color, 1 - depthT * (noise(px / u, py / u, 62) < 0.5 ? 0.35 : 0.28));
-        ctx.fillStyle = css(color);
-        ctx.fillRect(px, py, u, u);
+      for (let py = top; py < horizonY; py += u) plot(px, py, pick(hills, noise(px / (u * 2), py / (u * 2), 41)));
+    }
+    for (let px = 0, c = 0; px < W; px += u * 3, c += 3) {
+      if (noise(c, 42) < 0.45) continue;
+      const size = Math.round(2 + noise(c, 43) * 4);
+      const baseTop = hillTop[c] + u;
+      for (let tier = 0; tier < size; tier++) {
+        const half = Math.ceil((tier + 1) / 2);
+        const y = baseTop - (size - tier) * u;
+        for (let dx = -half; dx <= half; dx++) {
+          const tip = snowy && tier % 2 === 0 && Math.abs(dx) < half;
+          plot(px + dx * u, y, tip ? snowTip : pick(pine, noise(c, tier, dx)));
+        }
       }
     }
   }
 
-  // ---- the isometric slab of ground on the left ----
-  const N = Math.max(5, Math.min(8, Math.floor(((mobile ? 0.96 : 0.62) * W) / (2 * a))));
-  // The character sits a little in front of the trunk, still under the crown,
-  // in the open band below the hero buttons; on wide screens the tree stands in
-  // the margin left of the page content (max 1120px wide).
-  const seatForward = 1.2; // tiles in front of the trunk
-  const crownHalf = a * 3.2;
+  // ---- the meadow, stretching to the horizon ----
+  const meadow = graded(snowy ? BASE.snow : BASE.meadow);
+  const meadowRows: number[] = [];
+  for (let py = horizonY; py < H; py += u) {
+    const t = (py - horizonY) / Math.max(1, H - horizonY);
+    meadowRows.push(py);
+    // Texels grow toward the viewer, and the far meadow fades into the haze.
+    const texel = u * (t < 0.2 ? 1 : t < 0.55 ? 2 : 3);
+    const fade = Math.pow(1 - t, 2) * 0.5;
+    for (let px = 0; px < W; px += u) {
+      let color = pick(meadow, noise(Math.floor(px / texel), Math.floor(py / texel), 61));
+      // Broad, soft patches of lighter and darker grass.
+      const patch = Math.sin(px * 0.006 + Math.sin(py * 0.02) * 2) * Math.sin(py * 0.035 + px * 0.002);
+      color = scale(color, 1 + patch * 0.05);
+      color = scale(mix(color, haze, fade), 1 - t * 0.12);
+      if (py === horizonY) color = mix(color, [255, 255, 255], 0.12);
+      plot(px, py, color);
+    }
+  }
+
+  // ---- the tree's place ----
   const gutter = (W - Math.min(1120, W - 80)) / 2;
-  const treeX = mobile ? W * 0.32 : Math.max(crownHalf, gutter - a * 0.9);
-  const seatY = mobile ? H * 0.93 : Math.min(H - 6 * u, Math.max(H * 0.885, 735));
-  const treeBaseY = seatY - seatForward * a;
-  // Tree position on the slab (in tiles), toward the front corner.
-  const treeI = N - 2.25;
-  const treeJ = N - 2.25;
-  const oy = treeBaseY - (treeI + treeJ + 0.5) * (a / 2);
-  const ox = treeX;
-  const iso: Iso = { ox, oy, a, u, width: W, height: H };
-  const depth = Math.ceil((H - (oy + (N * a) / 2)) / a) + 1;
+  const R = Math.round((H * (mobile ? 0.12 : 0.16)) / u); // crown radius in pixels-of-u
+  const treeX = Math.floor((mobile ? W * 0.16 : Math.max(W * 0.07, gutter - 60)) / u) * u;
+  const seatY = Math.floor((mobile ? H * 0.93 : Math.min(H - 6 * u, Math.max(H * 0.885, 735))) / u) * u;
+  const baseY = seatY + 2 * u;
 
-  const grass = graded(snowy ? BASE.snow : BASE.grass);
-  const dirt = graded(BASE.dirt);
-  const stone = graded(BASE.stone);
-  const petal = graded(BASE.blossom);
-  const groundShader: Shader = (i, j, k, face) => {
-    if (face === "top") {
-      const ti = Math.floor(i);
-      const tj = Math.floor(j);
-      const tx = Math.floor(frac(i) * 8);
-      const ty = Math.floor(frac(j) * 8);
-      let color = pick(grass, noise(ti, tj, tx, ty, 1));
-      // Fallen petals, thicker under the tree.
-      const dist = Math.hypot(i - treeI - 0.5, j - treeJ - 0.5);
-      if (noise(ti, tj, tx, ty, 2) < 0.3 * Math.exp(-dist / 1.7)) color = pick(petal, noise(ti, tj, tx, ty, 3));
-      // A faint seam between blocks.
-      if (tx === 0 || ty === 0) color = scale(color, 0.93);
-      return color;
-    }
-    const along = face === "left" ? i : j;
-    const down = -k; // 0 at the surface
-    const layer = Math.floor(down);
-    const tx = Math.floor(frac(along) * 8);
-    const ty = Math.floor(frac(down) * 8);
-    const col = Math.floor(along);
-    const drip = noise(col, tx, face === "left" ? 4 : 5);
-    let color: RGB;
-    if (layer === 0 && (ty < 2 || (ty === 2 && drip < 0.6) || (ty === 3 && drip < 0.2))) color = pick(grass, noise(col, tx, ty, 6));
-    else if (layer >= 2) color = pick(stone, noise(col, layer, tx, ty, 7));
-    else color = pick(dirt, noise(col, layer, tx, ty, 8));
-    if (tx === 0) color = scale(color, 0.94);
-    return scale(color, (face === "left" ? 0.86 : 0.68) * Math.pow(0.94, Math.max(0, layer)));
-  };
-  rasterBox(ctx, iso, 0, 0, -depth, N, N, depth, groundShader);
-
-  // ---- the cherry blossom tree, built from half-size voxels ----
-  type Voxel = { I: number; J: number; K: number; kind: "bark" | "leaf" };
-  const voxels: Voxel[] = [];
-  const TI = Math.round(treeI * 2);
-  const TJ = Math.round(treeJ * 2);
-  const trunkTop = 6;
-  for (let K = 0; K <= trunkTop; K++) voxels.push({ I: TI, J: TJ, K, kind: "bark" });
-  // Branches reaching into the crown.
-  voxels.push({ I: TI + 1, J: TJ, K: 5, kind: "bark" }, { I: TI + 2, J: TJ, K: 6, kind: "bark" });
-  voxels.push({ I: TI, J: TJ + 1, K: 5, kind: "bark" }, { I: TI - 1, J: TJ + 2, K: 6, kind: "bark" });
-  voxels.push({ I: TI - 1, J: TJ - 1, K: 6, kind: "bark" });
-  const lobes = [
-    { i: TI + 0.5, j: TJ - 0.5, k: 9.5, r: 4.4, rz: 3 },
-    { i: TI + 3.2, j: TJ + 0.5, k: 8, r: 2.8, rz: 2.2 },
-    { i: TI - 1, j: TJ + 3.2, k: 8.2, r: 2.7, rz: 2.1 },
-    { i: TI - 2.5, j: TJ - 2, k: 9, r: 2.4, rz: 2 },
-  ];
-  const leafSet = new Set<string>();
-  for (const lobe of lobes) {
-    const R = Math.ceil(lobe.r);
-    const RZ = Math.ceil(lobe.rz);
-    for (let I = Math.floor(lobe.i) - R; I <= Math.ceil(lobe.i) + R; I++) {
-      for (let J = Math.floor(lobe.j) - R; J <= Math.ceil(lobe.j) + R; J++) {
-        for (let K = Math.floor(lobe.k) - RZ; K <= Math.ceil(lobe.k) + RZ; K++) {
-          const d = ((I - lobe.i) / lobe.r) ** 2 + ((J - lobe.j) / lobe.r) ** 2 + ((K - lobe.k) / lobe.rz) ** 2;
-          if (d < 1 - noise(I, J, K, 31) * 0.3 && K > trunkTop - 1) leafSet.add(`${I},${J},${K}`);
+  // Fallen petals and the tree's shadow on the grass around its foot.
+  {
+    const petals = graded(BASE.blossom.slice(2));
+    const rx = R * u * 1.7;
+    const ry = R * u * 0.22;
+    for (let py = baseY - ry; py < baseY + ry; py += u) {
+      for (let px = treeX - rx; px < treeX + rx * 1.3; px += u) {
+        const d = ((px - treeX - rx * 0.15) / rx) ** 2 + ((py - baseY) / ry) ** 2;
+        if (d > 1) continue;
+        const r = noise(px / u, py / u, 81);
+        if (d < 0.7 && (px / u + py / u) % 2 === 0) {
+          ctx.fillStyle = "rgba(0,0,0,0.16)";
+          lastStyle = "";
+          ctx.fillRect(Math.floor(px / u) * u, Math.floor(py / u) * u, u, u);
         }
+        if (r < 0.22 * (1 - d)) plot(Math.floor(px / u) * u, Math.floor(py / u) * u, pick(petals, noise(px, py, 82)));
       }
     }
   }
-  for (const key of leafSet) {
-    const [I, J, K] = key.split(",").map(Number);
-    voxels.push({ I, J, K, kind: "leaf" });
-  }
-  voxels.sort((p, q) => p.I + p.J + p.K - (q.I + q.J + q.K) || p.K - q.K);
 
+  // Wildflowers and tufts across the meadow, bigger toward the viewer.
+  if (!snowy) {
+    const flowers = graded(BASE.flowers);
+    const tuft = grade(hex(BASE.meadow[3]));
+    const stem = grade(hex(BASE.meadow[2]));
+    const count = Math.round(W / (u * 6));
+    for (let n = 0; n < count; n++) {
+      const t = Math.pow(noise(n, 91), 0.7);
+      const py = Math.floor((horizonY + u * 3 + t * (H - horizonY - u * 3)) / u) * u;
+      const px = Math.floor((noise(n, 92) * W) / u) * u;
+      if (Math.abs(px - treeX) < R * u * 0.9 && Math.abs(py - baseY) < u * 8) continue;
+      const fade = Math.pow(1 - t, 2) * 0.5;
+      const size = t < 0.35 ? 1 : t < 0.7 ? 2 : 3;
+      if (noise(n, 93) < 0.45) {
+        const c = mix(pick(flowers, noise(n, 94)), haze, fade);
+        if (size === 1) plot(px, py, c);
+        else {
+          plot(px, py - (size - 1) * u, mix(stem, haze, fade), u, (size - 1) * u);
+          plot(px - u, py - size * u, c, u * 3, u);
+          plot(px, py - (size + 1) * u, c);
+          if (size === 3) plot(px, py - size * u, mix(c, [255, 240, 160], 0.5));
+        }
+      } else if (size > 1) {
+        const c = mix(tuft, haze, fade);
+        plot(px - u, py - u, c, u, u);
+        plot(px, py - size * u, c, u, size * u);
+        plot(px + u, py - (size - 1) * u, c, u, (size - 1) * u);
+      }
+    }
+  }
+
+  // ---- the cherry blossom tree ----
   const bark = graded(BASE.bark);
-  const blossom = graded(BASE.blossom);
-  const blossomDeep = grade(hex(BASE.blossomDeep));
-  const snowCap = grade(hex(BASE.snowLit[0]));
-  for (const v of voxels) {
-    const exposedTop = v.kind === "leaf" && !leafSet.has(`${v.I},${v.J},${v.K + 1}`);
-    const shader: Shader = (i, j, k, face) => {
-      const tx = Math.floor(frac((face === "right" ? j : i) * 2) * 6);
-      const ty = Math.floor(frac((face === "top" ? j : k) * 2) * 6);
-      const r = noise(v.I, v.J, v.K, tx, ty, face === "top" ? 1 : face === "left" ? 2 : 3);
-      let color: RGB;
-      if (v.kind === "bark") {
-        color = pick(bark, r);
-        if (tx % 3 === 0) color = scale(color, 0.85); // vertical grain
-      } else {
-        color = r < 0.12 ? blossomDeep : pick(blossom, noise(v.I, v.J, v.K, tx, ty, 9));
-        if (face === "top" && exposedTop) {
-          color = mix(color, [255, 240, 248], 0.25);
-          if (snowy && r > 0.3) color = snowCap;
+  const trunkH = Math.round((H * (mobile ? 0.22 : 0.27)) / u);
+  const gx0 = Math.floor(treeX / u);
+  const gy0 = Math.floor(baseY / u);
+  const trunkCenter = (row: number) => {
+    const t = row / trunkH;
+    return gx0 + Math.round(Math.sin(t * 2.4) * 3 - t * 5);
+  };
+  const trunkHalf = (row: number) => {
+    const t = row / trunkH;
+    return Math.round(5 - 2.5 * t + Math.max(0, 3 - row));
+  };
+  for (let row = 0; row <= trunkH; row++) {
+    const cx = trunkCenter(row);
+    const w = trunkHalf(row);
+    for (let c = -w; c <= w; c++) {
+      // Lit from the right; vertical grain.
+      const side = c / w;
+      let shade = side > 0.45 ? 0 : side > -0.2 ? 1 : side > -0.7 ? 2 : 3;
+      if (noise(cx + c, Math.floor(row / 3), 71) < 0.18) shade = Math.min(3, shade + 1);
+      plot((cx + c) * u, (gy0 - row) * u, bark[shade]);
+    }
+  }
+  const topX = trunkCenter(trunkH);
+  const topY = gy0 - trunkH;
+
+  // Branches reaching into the crown.
+  const branch = (fromRow: number, toX: number, toY: number, thick: number) => {
+    const sx = trunkCenter(fromRow);
+    const sy = gy0 - fromRow;
+    const steps = Math.max(Math.abs(toX - sx), Math.abs(toY - sy));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const x = Math.round(sx + (toX - sx) * t);
+      const y = Math.round(sy + (toY - sy) * t);
+      const w = Math.max(1, Math.round(thick * (1 - t * 0.6)));
+      for (let k = 0; k < w; k++) plot(x * u, (y + k) * u, bark[k === 0 ? 1 : 2]);
+    }
+  };
+  const blobs = [
+    { x: -0.75, y: 0.15, r: 0.62, z: 0.1 },
+    { x: 0.15, y: -0.3, r: 0.85, z: 0 },
+    { x: 1.05, y: 0.02, r: 0.74, z: 0.15 },
+    { x: 1.95, y: 0.4, r: 0.56, z: 0.2 },
+    { x: -1.35, y: 0.5, r: 0.42, z: 0.05 },
+    { x: 0.55, y: 0.5, r: 0.58, z: 0.3 },
+  ].map((b) => ({ x: topX + b.x * R, y: topY + b.y * R, r: b.r * R, z: b.z }));
+  branch(Math.round(trunkH * 0.72), Math.round(blobs[3].x), Math.round(blobs[3].y), 3);
+  branch(Math.round(trunkH * 0.8), Math.round(blobs[4].x), Math.round(blobs[4].y), 3);
+  branch(trunkH, Math.round(blobs[0].x), Math.round(blobs[0].y), 3);
+  branch(trunkH, Math.round(blobs[2].x), Math.round(blobs[2].y), 3);
+
+  // Crown: overlapping lumps of blossom, each shaded like a sphere lit from
+  // the upper right, with ragged edges and darker gaps.
+  {
+    const blossom = graded(BASE.blossom);
+    const snowCap = grade(hex(BASE.snowLit[0]));
+    const L = [0.5, -0.62, 0.6];
+    const minX = Math.floor(Math.min(...blobs.map((b) => b.x - b.r))) - 2;
+    const maxX = Math.ceil(Math.max(...blobs.map((b) => b.x + b.r))) + 2;
+    const minY = Math.floor(Math.min(...blobs.map((b) => b.y - b.r))) - 2;
+    const maxY = Math.ceil(Math.max(...blobs.map((b) => b.y + b.r))) + 2;
+    for (let gy = minY; gy <= maxY; gy++) {
+      for (let gx = minX; gx <= maxX; gx++) {
+        let best = -Infinity;
+        let lambert = 0;
+        let rim = 0;
+        for (const b of blobs) {
+          const dx = gx - b.x;
+          const dy = gy - b.y;
+          const d = Math.hypot(dx, dy);
+          const edge = b.r * (0.88 + 0.16 * noise(Math.floor(gx / 2), Math.floor(gy / 2), 51));
+          if (d >= edge) continue;
+          const nx = dx / b.r;
+          const ny = dy / b.r;
+          const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+          const z = nz + b.z;
+          if (z > best) {
+            best = z;
+            lambert = nx * L[0] + ny * L[1] + nz * L[2];
+            rim = d / edge;
+          }
         }
+        if (best === -Infinity) continue;
+        const r = noise(gx, gy, 52);
+        let level = lambert + (r - 0.5) * 0.25;
+        if (rim > 0.9 && lambert < 0.4) level -= 0.25;
+        let color = level < 0.05 ? blossom[0] : level < 0.35 ? blossom[1] : level < 0.6 ? blossom[2] : level < 0.85 ? blossom[3] : blossom[4];
+        if (r < 0.04) color = blossom[0];
+        if (r > 0.985) color = mix(blossom[4], [255, 255, 255], 0.5);
+        if (snowy && level > 0.62) color = snowCap;
+        plot(gx * u, gy * u, color);
       }
-      return scale(color, face === "top" ? 1 : face === "left" ? 0.86 : 0.7);
-    };
-    rasterBox(ctx, iso, v.I / 2, v.J / 2, v.K / 2, 0.5, 0.5, 0.5, shader);
+    }
+    // A few blossoms hanging below the crown.
+    for (let n = 0; n < 26; n++) {
+      const b = blobs[n % blobs.length];
+      const ang = Math.PI * (0.15 + noise(n, 53) * 0.7);
+      const x = Math.round(b.x + Math.cos(ang) * b.r * 0.9);
+      const y = Math.round(b.y + Math.sin(ang) * b.r * 0.95);
+      const len = 1 + Math.floor(noise(n, 54) * 3);
+      for (let k = 0; k < len; k++) plot(x * u, (y + k) * u, blossom[1 + (k % 2)]);
+    }
   }
 
-  // Where the character sits: on the ground just in front of the trunk.
-  const seat = project(iso, TI / 2 + 0.25 + seatForward, TJ / 2 + 0.25 + seatForward, 0);
-  const crownCenter = project(iso, lobes[0].i / 2, lobes[0].j / 2, lobes[0].k / 2);
-
-  // Ground height for rain and snow: the slab top, else the hill.
-  const slabSurface = (x: number) => {
-    if (x < ox - N * a || x > ox + N * a) return null;
-    const front = x <= ox ? oy + (N * a) / 2 + (x - (ox - N * a)) / 2 : oy + N * a - (x - ox) / 2;
-    const backEdge = x <= ox ? oy + (N * a) / 2 - (x - (ox - N * a)) / 2 : oy + (x - ox) / 2;
-    return { front, back: backEdge };
-  };
-  const hillAt = (x: number) => hillTop[Math.max(0, Math.min(hillTop.length - 1, Math.floor(x / u)))] ?? H;
-  const groundAt = (x: number) => slabSurface(x)?.front ?? hillAt(x);
-  const surfaceY = (x: number) => {
-    const slab = slabSurface(x);
-    if (slab) return slab.back + (slab.front - slab.back) * (0.35 + 0.6 * noise(x, 71));
-    return hillAt(x);
-  };
+  // ---- the character's place: back against the trunk, facing right ----
+  const seatRow = 6;
+  const trunkRight = (trunkCenter(seatRow) + trunkHalf(seatRow) + 1) * u;
+  const p = Math.round(u * 1.5);
+  const crown = blobs[1];
 
   return {
     width,
@@ -527,10 +499,11 @@ export function buildLandscape(width: number, height: number, dpr: number, scene
     back: back.canvas,
     land: land.canvas,
     grade,
-    surfaceY,
-    groundAt,
-    sitter: { x: seat.x, y: seat.y },
-    canopy: { x: crownCenter.x, y: crownCenter.y, w: a * 4.4, h: a * 2.2 },
+    // Rain and snow land somewhere on the meadow.
+    surfaceY: (x: number) => horizonY + (H - horizonY) * (0.15 + 0.85 * noise(x, 71)),
+    groundAt: () => baseY,
+    sitter: { x: trunkRight - p, y: seatY, px: p },
+    canopy: { x: crown.x * u, y: crown.y * u, w: R * u * 2.4, h: R * u * 1.2 },
   };
 }
 
@@ -539,39 +512,44 @@ export function buildLandscape(width: number, height: number, dpr: number, scene
 // ---------------------------------------------------------------------------
 
 export function drawSitter(ctx: CanvasRenderingContext2D, scape: Landscape, clock: number, calm: boolean) {
-  const { unit: u, grade, scene } = scape;
-  const cols = SITTER[0].length;
-  const x0 = Math.round((scape.sitter.x - (cols * u) / 2) / u) * u;
-  const y0 = Math.round((scape.sitter.y - SITTER.length * u) / u) * u;
+  const { grade, scene } = scape;
+  const p = scape.sitter.px;
+  const x0 = Math.round(scape.sitter.x);
+  const y0 = Math.round(scape.sitter.y - SITTER.length * p);
 
   const blink = !calm && clock % 4200 < 150;
   const typing = calm ? 0 : Math.floor(clock / 170) % 2;
-  const logoPulse = calm ? 1 : 0.75 + 0.25 * Math.sin(clock * 0.004);
+  const codeTick = calm ? 0 : Math.floor(clock / 320);
 
-  // Soft shadow on the ground.
+  // Shadow on the grass.
   ctx.fillStyle = "rgba(0,0,0,0.18)";
-  ctx.fillRect(x0 - u, y0 + SITTER.length * u - u, (cols + 2) * u, u * 2);
+  ctx.fillRect(x0, y0 + SITTER.length * p - Math.round(p / 2), SITTER[0].length * p, p);
 
   for (let row = 0; row < SITTER.length; row++) {
     const line = SITTER[row];
     for (let col = 0; col < line.length; col++) {
       let key = line[col];
       if (key === " ") continue;
-      if (key === "E" && blink) key = "s";
+      if (key === "E" && blink) key = "S";
       let color = grade(hex(SITTER_COLORS[key]));
-      if (key === "g") color = mix(hex("#14532d"), hex("#4ade80"), logoPulse);
-      let y = y0 + row * u;
+      if (key === "G") {
+        // The screen faces the character and glows, more so at night.
+        const lit = noise(row, codeTick, 3) < 0.5;
+        color = hex(lit ? "#e0f2fe" : "#7dd3fc");
+        if (!scene.night) color = mix(color, grade(color), 0.5);
+      }
+      let y = y0 + row * p;
       // Hands take turns tapping the keyboard.
-      if (row === 14 && key === "S" && ((col === 3 && typing === 0) || (col === 12 && typing === 1))) y -= u;
+      if (row === 10 && key === "S" && ((col === 9 && typing === 0) || (col === 10 && typing === 1))) y -= p;
       ctx.fillStyle = css(color);
-      ctx.fillRect(x0 + col * u, y, u, u);
+      ctx.fillRect(x0 + col * p, y, p, p);
     }
   }
 
-  // Screen light on the face, stronger at night.
-  const glow = (scene.night ? 0.24 : 0.08) * (calm ? 1 : 0.85 + 0.15 * Math.sin(clock * 0.006));
+  // Screen light on the face and hands, stronger at night.
+  const glow = (scene.night ? 0.22 : 0.07) * (calm ? 1 : 0.85 + 0.15 * Math.sin(clock * 0.006));
   ctx.fillStyle = `rgba(125, 211, 252, ${glow})`;
-  ctx.fillRect(x0 + 4 * u, y0 + 2 * u, 8 * u, 6 * u);
+  ctx.fillRect(x0 + 4 * p, y0 + 2 * p, 8 * p, 9 * p);
 }
 
 export function drawAmbientLife(ctx: CanvasRenderingContext2D, scape: Landscape, clock: number, calm: boolean) {
@@ -579,28 +557,29 @@ export function drawAmbientLife(ctx: CanvasRenderingContext2D, scape: Landscape,
   const { unit: u, scene, canopy } = scape;
   const t = clock * 0.001;
 
-  // Cherry petals drifting down from the crown, each on its own loop.
-  const petals = scene.weather === "rain" ? 4 : scene.weather === "snow" ? 3 : 12;
-  const petalColors = BASE.blossom.map((c) => scape.grade(hex(c)));
+  // Cherry petals drifting down from the crown and away on the breeze.
+  const petals = scene.weather === "rain" ? 4 : scene.weather === "snow" ? 3 : 14;
+  const petalColors = BASE.blossom.slice(2).map((c) => scape.grade(hex(c)));
+  const floorY = scape.groundAt(0);
   for (let k = 0; k < petals; k++) {
-    const period = 8000 + noise(k, 1) * 6000;
+    const period = 9000 + noise(k, 1) * 7000;
     const p = ((clock + noise(k, 2) * period) % period) / period;
-    const startX = canopy.x + (noise(k, 3) - 0.5) * canopy.w * 1.6;
-    const startY = canopy.y + (noise(k, 4) - 0.2) * canopy.h;
-    const x = startX + p * canopy.w * 0.9 + Math.sin(p * 9 + k) * u * 6;
-    const floor = scape.groundAt(x) - u * 2;
-    const y = startY + p * Math.max(0, floor - startY);
-    const alpha = p > 0.88 ? (1 - p) / 0.12 : 1;
+    const startX = canopy.x + (noise(k, 3) - 0.5) * canopy.w * 1.4;
+    const startY = canopy.y + (noise(k, 4) - 0.1) * canopy.h;
+    const x = startX + p * canopy.w * 1.3 + Math.sin(p * 9 + k) * u * 6;
+    const landY = floorY - u * 3 + noise(k, 5) * u * 10;
+    const y = startY + p * Math.max(0, landY - startY);
+    const alpha = p > 0.9 ? (1 - p) / 0.1 : 1;
     ctx.fillStyle = css(petalColors[k % petalColors.length], alpha);
     const flip = Math.floor(clock / 260 + k) % 2 === 0;
     ctx.fillRect(Math.round(x / u) * u, Math.round(y / u) * u, flip ? u * 2 : u, flip ? u : u * 2);
   }
 
   if (scene.night && (scene.weather === "clear" || scene.weather === "cloudy")) {
-    // Fireflies around the tree.
-    for (let k = 0; k < 8; k++) {
-      const x = canopy.x + Math.sin(t * (0.21 + k * 0.03) + k * 1.9) * canopy.w * 0.9;
-      const y = scape.sitter.y - canopy.h * 0.6 + Math.sin(t * (0.33 + k * 0.05) + k * 2.7) * canopy.h * 0.5;
+    // Fireflies over the meadow around the tree.
+    for (let k = 0; k < 9; k++) {
+      const x = canopy.x + canopy.w * 0.3 + Math.sin(t * (0.21 + k * 0.03) + k * 1.9) * canopy.w * 0.9;
+      const y = floorY - canopy.h * 0.5 + Math.sin(t * (0.33 + k * 0.05) + k * 2.7) * canopy.h * 0.4;
       const pulse = 0.5 + 0.5 * Math.sin(t * (1.3 + k * 0.2) + k);
       ctx.fillStyle = `rgba(217, 249, 157, ${0.25 + pulse * 0.65})`;
       ctx.fillRect(Math.round(x), Math.round(y), u, u);
