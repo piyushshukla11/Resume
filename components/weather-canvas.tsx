@@ -10,6 +10,7 @@ import {
   seededRandom,
   type MinecraftCloud,
 } from "@/lib/weather-clouds";
+import { buildLandscape, drawAmbientLife, drawSitter, type Landscape, type Scene } from "@/lib/pixel-landscape";
 
 type Raindrop = {
   x: number;
@@ -117,6 +118,11 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
     let frame = 0;
     let visible = true;
     let previousTime = 0;
+    const scene: Scene = {
+      weather: isRain ? "rain" : isSnow ? "snow" : isFog ? "fog" : isCloudy ? "cloudy" : "clear",
+      night: isNight,
+    };
+    let scape: Landscape | null = null;
 
     const resize = () => {
       if (!canvas || !wrapper) return;
@@ -129,6 +135,9 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false; // strictly crisp pixel art
+      if (!scape || scape.width !== width || scape.height !== height || canvas.width !== scape.back.width) {
+        scape = buildLandscape(width, height, dpr, scene);
+      }
     };
 
     const visibility = () => {
@@ -404,6 +413,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       }
 
       ctx.clearRect(0, 0, width, height);
+      if (scape) ctx.drawImage(scape.back, 0, 0, width, height);
       const calm = reducedMotion || minimal;
       const isMobile = width < 768;
 
@@ -477,6 +487,15 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       }
 
       // -----------------------------------------------------------------------
+      // LAYER 2b: BLOCK LANDSCAPE (mountains, hills, the hill, tree and character)
+      // -----------------------------------------------------------------------
+      if (scape) {
+        ctx.drawImage(scape.land, 0, 0, width, height);
+        drawSitter(ctx, scape, clock, calm);
+        drawAmbientLife(ctx, scape, clock, calm);
+      }
+
+      // -----------------------------------------------------------------------
       // LAYER 3: PRECIPITATION & PARTICLES
       // -----------------------------------------------------------------------
       if (isRain && !calm) {
@@ -484,11 +503,12 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         for (const r of raindrops) {
           r.y += r.vy * dt;
           r.x += windOffset * dt;
-          if (r.y > height) {
+          const floor = scape ? scape.surfaceY(r.x) : height;
+          if (r.y > floor) {
             if (splashes.length < 35 && Math.random() > 0.45) {
               splashes.push({
                 x: r.x,
-                y: height - 10 + Math.random() * 8,
+                y: floor - 2 + Math.random() * 3,
                 vx: (Math.random() - 0.5) * 70,
                 vy: -50 - Math.random() * 70,
                 alpha: 0.8,
@@ -549,7 +569,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         for (const s of snowflakes) {
           s.y += s.vy * dt;
           s.x += Math.sin(s.phase + clock * 0.0016) * 16 * dt;
-          if (s.y > height + 8) {
+          if (s.y > (scape ? scape.surfaceY(s.x) : height + 8)) {
             s.y = -8;
             s.x = Math.random() * width;
           }
