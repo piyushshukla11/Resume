@@ -10,7 +10,7 @@ import {
   seededRandom,
   type MinecraftCloud,
 } from "@/lib/weather-clouds";
-import { buildLandscape, cloudSprite, drawAmbientLife, drawSitter, mistBand, type Landscape, type Scene } from "@/lib/pixel-landscape";
+import { buildLandscape, cloudSprite, drawAmbientLife, drawForeground, drawSitter, mistBand, type Landscape, type Scene } from "@/lib/pixel-landscape";
 
 type Raindrop = {
   x: number;
@@ -184,126 +184,38 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
     // 1. RADIANT 16-BIT PIXEL SUN ENGINE
     // =========================================================================
     const drawPixelSun = (scx: number, scy: number, t: number, isCalm: boolean, overcast: boolean) => {
-      const isMobile = width < 340;
-      const ps = isMobile ? 3 : 4;
-      const radiusBlocks = 11;
-
-      // Soft Ambient Stepped Solar Halo
-      const haloAlpha = overcast ? 0.07 : 0.14;
-      for (let gy = -radiusBlocks - 8; gy <= radiusBlocks + 8; gy += 2) {
-        for (let gx = -radiusBlocks - 8; gx <= radiusBlocks + 8; gx += 2) {
-          const distSq = gx * gx + gy * gy;
-          if (distSq > radiusBlocks * radiusBlocks && distSq <= (radiusBlocks + 8) * (radiusBlocks + 8)) {
-            const glowDist = Math.sqrt(distSq);
-            const norm = 1 - (glowDist - radiusBlocks) / 8;
-            ctx.fillStyle = `rgba(251, 191, 36, ${Math.max(0, norm * haloAlpha)})`;
-            ctx.fillRect(scx + gx * ps, scy + gy * ps, ps * 2, ps * 2);
-          }
-        }
+      // A square block sun with a soft square glow.
+      const u = scape?.unit ?? 4;
+      const half = u * (width < 768 ? 7 : 9);
+      const pulse = isCalm ? 0 : Math.sin(t * 0.0015) * 0.5 + 0.5;
+      const rings = overcast ? 2 : 4;
+      for (let ring = rings; ring >= 1; ring--) {
+        const r = half + ring * u * 3;
+        ctx.fillStyle = `rgba(255, 236, 160, ${(overcast ? 0.05 : 0.07 + pulse * 0.03) * (rings + 1 - ring) / rings})`;
+        ctx.fillRect(scx - r, scy - r, r * 2, r * 2);
       }
-
-      // Concentric Expanding Coronal Shockwaves
-      if (!isCalm && !overcast) {
-        for (let ring = 0; ring < 3; ring++) {
-          const phase = ((t * 0.0006 + ring * 0.33) % 1);
-          const r = Math.round(13 + phase * 22);
-          const alpha = (1 - phase) * 0.35;
-          ctx.fillStyle = `rgba(251, 191, 36, ${alpha})`;
-          for (let i = -r; i <= r; i++) {
-            const j = r - Math.abs(i);
-            ctx.fillRect(scx + i * ps, scy + j * ps, ps, ps);
-            ctx.fillRect(scx + i * ps, scy - j * ps, ps, ps);
-          }
-        }
-
-        // Radiating 8-Bit Solar Rays
-        for (let ray = 0; ray < 8; ray++) {
-          const rayAngle = (ray * Math.PI) / 4;
-          const rayPulse = Math.sin(t * 0.004 + ray * 0.8);
-          const rayLenBlocks = Math.round(16 + rayPulse * 6);
-          for (let step = 12; step <= rayLenBlocks; step++) {
-            const rx = scx + Math.round(Math.cos(rayAngle) * step * ps);
-            const ry = scy + Math.round(Math.sin(rayAngle) * step * ps);
-            const rayAlpha = Math.max(0.1, 1 - (step - 12) / (rayLenBlocks - 11));
-            ctx.fillStyle = step % 2 === 0 ? `rgba(254, 240, 138, ${rayAlpha})` : `rgba(245, 158, 11, ${rayAlpha * 0.8})`;
-            ctx.fillRect(rx, ry, ps, ps);
-            if (step < rayLenBlocks - 2) {
-              ctx.fillRect(rx + (step % 2 === 0 ? 1 : -1) * ps, ry, ps, ps);
-            }
-          }
-        }
-      }
-
-      // Stepped Pixel Sun Core Disc
-      for (let gy = -radiusBlocks; gy <= radiusBlocks; gy++) {
-        for (let gx = -radiusBlocks; gx <= radiusBlocks; gx++) {
-          const distSq = gx * gx + gy * gy;
-          if (distSq <= radiusBlocks * radiusBlocks) {
-            const px = scx + gx * ps;
-            const py = scy + gy * ps;
-
-            if (overcast) {
-              if (distSq <= 12) ctx.fillStyle = "#fef9c3";
-              else if (distSq <= 32) ctx.fillStyle = "#fef08a";
-              else if (distSq <= 65) ctx.fillStyle = "#facc15";
-              else if (distSq <= 95) ctx.fillStyle = "#eab308";
-              else ctx.fillStyle = "#ca8a04";
-            } else {
-              if (distSq <= 12) ctx.fillStyle = "#ffffff";
-              else if (distSq <= 32) ctx.fillStyle = "#fef08a";
-              else if (distSq <= 65) ctx.fillStyle = "#facc15";
-              else if (distSq <= 95) ctx.fillStyle = "#f59e0b";
-              else ctx.fillStyle = "#d97706";
-            }
-            ctx.fillRect(px, py, ps, ps);
-          }
-        }
-      }
+      const tones = overcast ? ["#f3df8a", "#f8eaa8", "#fdf6d4"] : ["#ffd84a", "#ffe98a", "#fffbe6"];
+      ctx.fillStyle = tones[0];
+      ctx.fillRect(scx - half, scy - half, half * 2, half * 2);
+      ctx.fillStyle = tones[1];
+      ctx.fillRect(scx - half + u * 2, scy - half + u * 2, half * 2 - u * 4, half * 2 - u * 4);
+      ctx.fillStyle = tones[2];
+      ctx.fillRect(scx - half + u * 4, scy - half + u * 4, half * 2 - u * 8, half * 2 - u * 8);
     };
 
-    // =========================================================================
-    // 2. RADIANT 16-BIT PIXEL MOON ENGINE
-    // =========================================================================
     const drawPixelMoon = (mcx: number, mcy: number) => {
-      const isMobile = width < 340;
-      const ps = isMobile ? 3 : 4;
-      const radiusBlocks = 9;
-
-      // Subtle pixel aura
-      ctx.fillStyle = "rgba(186, 212, 196, 0.16)";
-      for (let gy = -radiusBlocks - 3; gy <= radiusBlocks + 3; gy++) {
-        for (let gx = -radiusBlocks - 3; gx <= radiusBlocks + 3; gx++) {
-          if (gx * gx + gy * gy <= (radiusBlocks + 3) ** 2) {
-            ctx.fillRect(mcx + gx * ps, mcy + gy * ps, ps, ps);
-          }
-        }
-      }
-
-      // Lunar Disc with Stepped Craters
-      for (let gy = -radiusBlocks; gy <= radiusBlocks; gy++) {
-        for (let gx = -radiusBlocks; gx <= radiusBlocks; gx++) {
-          const distSq = gx * gx + gy * gy;
-          if (distSq <= radiusBlocks * radiusBlocks) {
-            const px = mcx + gx * ps;
-            const py = mcy + gy * ps;
-
-            const isCrater1 = (gx === -2 || gx === -3) && (gy === -1 || gy === -2);
-            const isCrater2 = (gx === 1 || gx === 2) && (gy === 2 || gy === 3);
-            const isCrater3 = gx === -1 && gy === 3;
-
-            if (isCrater1 || isCrater2 || isCrater3) {
-              ctx.fillStyle = "#64748b"; // Dark crater
-            } else if (distSq > radiusBlocks * radiusBlocks - 16) {
-              ctx.fillStyle = "#94a3b8"; // Shaded rim
-            } else if (gx < 0 && gy < 0) {
-              ctx.fillStyle = "#ffffff"; // Specular highlight
-            } else {
-              ctx.fillStyle = "#e2e8f0"; // Pale silver body
-            }
-            ctx.fillRect(px, py, ps, ps);
-          }
-        }
-      }
+      // A square block moon with crater blocks.
+      const u = scape?.unit ?? 4;
+      const half = u * (width < 768 ? 6 : 7);
+      ctx.fillStyle = "rgba(186, 212, 240, 0.08)";
+      ctx.fillRect(mcx - half - u * 4, mcy - half - u * 4, (half + u * 4) * 2, (half + u * 4) * 2);
+      ctx.fillStyle = "#e6ebf2";
+      ctx.fillRect(mcx - half, mcy - half, half * 2, half * 2);
+      ctx.fillStyle = "#c3cbd8";
+      const craters = [[-4, -3, 3], [1, -5, 2], [2, 1, 3], [-3, 3, 2], [4, -1, 1]];
+      for (const [cx, cy, s] of craters) ctx.fillRect(mcx + cx * u, mcy + cy * u, s * u, s * u);
+      ctx.fillStyle = "#f7f9fc";
+      ctx.fillRect(mcx - half, mcy - half, half * 2, u);
     };
 
     // =========================================================================
@@ -450,6 +362,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       // -----------------------------------------------------------------------
       if (scape) {
         ctx.drawImage(scape.land, 0, 0, scape.drawW, scape.drawH);
+        drawForeground(ctx, scape);
         drawSitter(ctx, scape, clock, calm);
         drawAmbientLife(ctx, scape, clock, calm);
       }
