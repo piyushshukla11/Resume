@@ -11,11 +11,14 @@ import {
   seededRandom,
   type MinecraftCloud,
 } from "@/lib/weather-clouds";
-import { buildLandscape, cloudSprite, drawAmbientLife, drawForeground, drawSitter, mistBand, type Landscape, type Scene, type SitterHead } from "@/lib/pixel-landscape";
+import { buildLandscape, cloudSprite, drawAmbientLife, drawForeground, drawRainStroll, drawSitter, mistBand, sittingBox, type CharacterBox, type Landscape, type Scene, type SitterHead } from "@/lib/pixel-landscape";
 import { SOCIAL_LINKS, type SocialLink } from "@/lib/social";
 
 // Where the character sits on screen, so clicks on them can be caught.
-type CharBox = { x: number; y: number; w: number; h: number; headX: number; headY: number; texel: number };
+type CharBox = CharacterBox;
+// When this visit's rain sequence started, so moving between pages or
+// reloading carries on from where it was instead of playing it again.
+const RAIN_KEY = "me-rain-stroll";
 
 const SOCIAL_ICONS: Record<SocialLink["id"], React.ReactNode> = {
   linkedin: <Linkedin size={18} />,
@@ -217,20 +220,33 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       ctx.imageSmoothingEnabled = false; // strictly crisp pixel art
       if (sceneReady && (!scape || scape.width !== width || scape.height !== height || scape.dpr !== dpr)) {
         scape = buildLandscape(width, height, dpr, scene);
-        const s = scape.sitter;
-        const box: CharBox = {
-          x: s.x,
-          y: s.y,
-          w: s.width * 0.75,
-          h: s.height,
-          headX: s.x + 4 * s.texel,
-          headY: s.y + 4 * s.texel,
-          texel: s.texel,
-        };
-        queueMicrotask(() =>
-          setCharBox((prev) => (prev && prev.x === box.x && prev.y === box.y && prev.h === box.h ? prev : box))
-        );
       }
+    };
+
+    // In the rain the character gets up and walks out into it, once a visit,
+    // a few seconds after the page (and its intro) has loaded.
+    let rainStart: number | null = null;
+    if (sceneReady) {
+      if (isRain) {
+        rainStart = Number(sessionStorage.getItem(RAIN_KEY)) || null;
+        if (!rainStart) {
+          rainStart = performance.timeOrigin + performance.now() + 4000;
+          sessionStorage.setItem(RAIN_KEY, String(rainStart));
+        }
+      } else {
+        sessionStorage.removeItem(RAIN_KEY);
+      }
+    }
+    // The click target follows the character; it is hidden while they walk.
+    let boxKey = "";
+    const placeBox = (box: CharBox | null) => {
+      const key = box ? `${box.x},${box.y},${box.h}` : "none";
+      if (key === boxKey) return;
+      boxKey = key;
+      queueMicrotask(() => {
+        setCharBox(box);
+        if (!box) setCharOpen(false);
+      });
     };
 
     const visibility = () => {
@@ -464,7 +480,13 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         } else if (since < 140) {
           head = "three";
         }
-        drawSitter(ctx, scape, clock, calm, head, gaze);
+        if (rainStart !== null && (calm || clock >= rainStart)) {
+          const since = calm ? Infinity : clock - rainStart;
+          placeBox(drawRainStroll(ctx, scape, since, clock, calm, head, gaze));
+        } else {
+          drawSitter(ctx, scape, clock, calm, head, gaze);
+          placeBox(sittingBox(scape));
+        }
         drawAmbientLife(ctx, scape, clock, calm);
       }
 

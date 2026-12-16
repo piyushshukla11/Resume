@@ -211,6 +211,18 @@ const HEAD_FRONT: Record<number, string[]> = {
   1: frontHead("SWESSWES"),
 };
 
+// 0: open, 1: half shut, 2: shut.
+export type Lid = 0 | 1 | 2;
+// The lid halfway down, hinged at the far end of the keyboard.
+const LID_HALF: Record<string, string> = {
+  "17,16": "l",
+  "17,15": "G",
+  "16,15": "l",
+  "16,14": "G",
+  "15,14": "l",
+  "15,13": "G",
+};
+
 const SITTER_COLORS: Record<string, string> = {
   H: "#2a1b12",
   h: "#1a100a",
@@ -241,7 +253,8 @@ function renderSitter(
   grade: (c: RGB) => RGB,
   glow: number,
   head: SitterHead = "side",
-  gaze = 0
+  gaze = 0,
+  lid: Lid = 0
 ) {
   const rows = SITTER.length;
   const cols = SITTER[0].length;
@@ -254,6 +267,14 @@ function renderSitter(
     for (let c = 0; c < cols; c++) {
       let key = SITTER[r][c];
       if (r < 8 && c < 8 && head !== "side") key = (head === "three" ? HEAD_THREE : HEAD_FRONT[gaze])[r][c];
+      // The screen folds down onto the keys: half shut, then shut.
+      if (lid !== 0 && r >= 12 && r <= 17 && c >= 15) key = ".";
+      if (lid === 1) {
+        const fold = LID_HALF[`${r},${c}`];
+        if (fold) key = fold;
+      } else if (lid === 2 && r === 17 && c >= 13 && c <= 16) {
+        key = c === 16 ? "l" : "L";
+      }
       if (key === ".") continue;
       if (blink && (key === "W" || key === "E")) key = "s";
       let row = r;
@@ -263,12 +284,264 @@ function renderSitter(
       const tint = 0.95 + hash2(r, c, 5) * 0.1;
       let base = key === "G" ? hex(SITTER_COLORS[key]) : grade(hex(SITTER_COLORS[key]));
       // The laptop screen lights the face and hands.
-      if ((key === "S" || key === "s" || key === "q") && c >= 4 && (head === "side" || r >= 8)) base = mix(base, hex("#bfe9ff"), glow * (key === "q" ? 0.5 : 1));
+      if (lid === 0 && (key === "S" || key === "s" || key === "q") && c >= 4 && (head === "side" || r >= 8)) base = mix(base, hex("#bfe9ff"), glow * (key === "q" ? 0.5 : 1));
       ctx.fillStyle = css(scale(base, tint));
       ctx.fillRect(c * p, row * p, p, p);
     }
   }
   return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// The character on their feet: a block rig, side view facing right
+// ---------------------------------------------------------------------------
+// Limbs are blocks that swing from their joints, drawn texel by texel so they
+// stay crisp at any angle. Same proportions as the sitting sprite: an 8-texel
+// head, a 12-texel body four texels deep, 12-texel legs.
+
+// Angles in degrees. Limb angles are measured from pointing straight down,
+// positive swinging forward. `lean` tips the body forward, `tilt` tips the
+// head back (negative) or down.
+export type RigPose = {
+  hx: number; // hip, in texels from the body's resting spot
+  hy: number; // hip height above the ground, in texels
+  lean: number;
+  thighF: number;
+  shinF: number;
+  thighB: number;
+  shinB: number;
+  armF: number;
+  foreF: number;
+  armB: number;
+  foreB: number;
+  tilt: number;
+  face: "side" | "enjoy";
+};
+
+const HEAD_SIDE = SITTER.slice(0, 8).map((row) => row.slice(0, 8));
+const HEAD_ENJOY = [
+  "HHHHHHHH",
+  "HHHHHHHH",
+  "HHHHSSSH",
+  "HHHSSSSS",
+  "HHsSBBSS",
+  "HHsSSSSS",
+  "HSSSSMMS",
+  "hSSSSSSs",
+];
+
+const RIG_COLS = 34;
+const RIG_ROWS = 44;
+const RIG_ORIGIN = 13; // the column the body's centre line runs through
+
+type Seg = {
+  px: number;
+  py: number;
+  ax: number; // unit vector along the part, from its joint
+  ay: number;
+  bx: number; // unit vector across the part, pointing forward
+  by: number;
+  len: number;
+  u0: number;
+  u1: number;
+  key: (u: number, v: number) => string | null;
+  shade: number;
+};
+
+const limb = (px: number, py: number, deg: number, len: number, u0: number, u1: number, shade: number, key: Seg["key"]): Seg => {
+  const a = (deg * Math.PI) / 180;
+  return { px, py, ax: Math.sin(a), ay: -Math.cos(a), bx: Math.cos(a), by: Math.sin(a), len, u0, u1, key, shade };
+};
+const upward = (px: number, py: number, deg: number, len: number, u0: number, u1: number, shade: number, key: Seg["key"]): Seg => {
+  const a = (deg * Math.PI) / 180;
+  return { px, py, ax: Math.sin(a), ay: Math.cos(a), bx: Math.cos(a), by: -Math.sin(a), len, u0, u1, key, shade };
+};
+const end = (s: Seg): [number, number] => [s.px + s.ax * s.len, s.py + s.ay * s.len];
+
+function renderStander(
+  p: number,
+  dpr: number,
+  grade: (c: RGB) => RGB,
+  pose: RigPose,
+  head: SitterHead,
+  gaze: number,
+  blink: boolean
+) {
+  const pants = (u: number) => (u < -1 ? "p" : "P");
+  const thigh = (u: number) => pants(u);
+  const shin = (u: number, v: number) => {
+    if (v >= 4) return v >= 5 ? "k" : "K";
+    return u >= 2 ? null : pants(u);
+  };
+  // The back edge of the sleeve is shaded, so the arm reads against the body.
+  const upperArm = (u: number) => (u < 0 ? "j" : "q");
+  const foreArm = (u: number, v: number) => (v >= 4 ? "S" : u < 0 ? "j" : "q");
+  const torso = (u: number, v: number) => {
+    if (u < -2) return v >= 9 ? "j" : null; // the hood, behind the neck
+    if (v < 1) return "j";
+    if (u >= 1 && v >= 9) return "D";
+    return "J";
+  };
+
+  const hip: [number, number] = [0, pose.hy];
+  const body = upward(hip[0], hip[1], pose.lean, 12, -3, 2, 1, torso);
+  const leanRad = (pose.lean * Math.PI) / 180;
+  const shoulder: [number, number] = [hip[0] + Math.sin(leanRad) * 11, hip[1] + Math.cos(leanRad) * 11];
+  const neck = end(body);
+  const legs = (thighDeg: number, shinDeg: number, shade: number) => {
+    const t = limb(hip[0], hip[1], thighDeg, 6, -2, 2, shade, thigh);
+    const [kx, ky] = end(t);
+    return [t, limb(kx, ky, shinDeg, 6, -2, 3, shade, shin)];
+  };
+  const arm = (upperDeg: number, foreDeg: number, shade: number) => {
+    const a = limb(shoulder[0], shoulder[1], upperDeg, 5, -1, 1, shade, upperArm);
+    const [ex, ey] = end(a);
+    return [a, limb(ex, ey, foreDeg, 6, -1, 1, shade, foreArm)];
+  };
+  const facing = head !== "side";
+  const rows = facing ? (head === "three" ? HEAD_THREE : HEAD_FRONT[gaze]) : pose.face === "enjoy" ? HEAD_ENJOY : HEAD_SIDE;
+  // The head stays nearly level as the body leans, so the face stays readable.
+  const headDeg = pose.lean * 0.35 + (facing ? 0 : pose.tilt);
+  const headSeg = upward(neck[0], neck[1], Math.abs(headDeg) < 4 ? 0 : headDeg, 8, -4, 4, 1, (u, v) => {
+    let key = rows[7 - Math.floor(v)][Math.floor(u + 4)];
+    if (blink && (key === "W" || key === "E")) key = "s";
+    return key;
+  });
+  // Far side first, so the near arm and leg cover it.
+  const parts: Seg[] = [
+    ...arm(pose.armB, pose.foreB, 0.72),
+    ...legs(pose.thighB, pose.shinB, 0.78),
+    body,
+    ...legs(pose.thighF, pose.shinF, 1),
+    headSeg,
+    ...arm(pose.armF, pose.foreF, 1),
+  ];
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(RIG_COLS * p * dpr);
+  canvas.height = Math.ceil(RIG_ROWS * p * dpr);
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let r = 0; r < RIG_ROWS; r++) {
+    for (let c = 0; c < RIG_COLS; c++) {
+      const x = c + 0.5 - RIG_ORIGIN;
+      const y = RIG_ROWS - (r + 0.5);
+      let key: string | null = null;
+      let shade = 1;
+      for (const s of parts) {
+        const dx = x - s.px;
+        const dy = y - s.py;
+        const v = dx * s.ax + dy * s.ay;
+        if (v < 0 || v >= s.len) continue;
+        const u = dx * s.bx + dy * s.by;
+        if (u < s.u0 || u >= s.u1) continue;
+        const k = s.key(u, v);
+        if (k && k !== ".") {
+          key = k;
+          shade = s.shade;
+        }
+      }
+      if (!key) continue;
+      const tint = (0.95 + hash2(r, c, 5) * 0.1) * shade;
+      ctx.fillStyle = css(scale(grade(hex(SITTER_COLORS[key])), tint));
+      ctx.fillRect(c * p, r * p, p, p);
+    }
+  }
+  return canvas;
+}
+
+// The rain sequence, in seconds from when they notice the rain.
+const RAIN_CLOSE = 0.9; // the lid starts down
+const RAIN_SHUT = 1.25;
+const RAIN_RISE = 1.9; // the laptop is set down and they start to get up
+const RAIN_WALK = RAIN_RISE + 1.6;
+const STRIDE = 11.25; // texels covered by one step
+const WALK_SPEED = 13; // texels a second
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const ease = (t: number) => t * t * (3 - 2 * t);
+const STAND: RigPose = {
+  hx: 5.5, hy: 12, lean: 0, thighF: 0, shinF: 0, thighB: 0, shinB: 0, armF: 0, foreF: 0, armB: 0, foreB: 0, tilt: 0, face: "side",
+};
+const RISE: Array<[number, Partial<RigPose>]> = [
+  [0, { hx: 0, hy: 2.5, lean: 12, thighF: 125, shinF: 8, thighB: 118, shinB: 4, armF: 35, foreF: 70, armB: 30, foreB: 65 }],
+  [0.5, { hx: 1.5, hy: 7, lean: 30, thighF: 80, shinF: -10, thighB: 76, shinB: -12, armF: 40, foreF: 50, armB: 36, foreB: 46 }],
+  [1.0, { hx: 4.5, hy: 11.5, lean: 8, thighF: 15, shinF: -5, thighB: 12, shinB: -6, armF: 10, foreF: 15, armB: 8, foreB: 12 }],
+  [1.3, {}],
+];
+const NUMERIC = ["hx", "hy", "lean", "thighF", "shinF", "thighB", "shinB", "armF", "foreF", "armB", "foreB", "tilt"] as const;
+
+function blend(a: RigPose, b: RigPose, t: number): RigPose {
+  const out = { ...a, face: t < 0.5 ? a.face : b.face };
+  for (const k of NUMERIC) out[k] = lerp(a[k], b[k], t);
+  return out;
+}
+
+// Where they are and how they stand, `s` seconds into the sequence, with the
+// walk ending `walk` texels to the right of where they get up.
+export function rainPose(s: number, walk: number): RigPose {
+  const rise = s - RAIN_RISE;
+  if (rise < RISE[RISE.length - 1][0]) {
+    let i = 0;
+    while (rise > RISE[i + 1][0]) i++;
+    const a = { ...STAND, ...RISE[i][1] };
+    const b = { ...STAND, ...RISE[i + 1][1] };
+    return blend(a, b, ease((rise - RISE[i][0]) / (RISE[i + 1][0] - RISE[i][0])));
+  }
+  const walked = Math.max(0, (s - RAIN_WALK) * WALK_SPEED);
+  if (walked < walk) {
+    // Straight block legs, as blocks would swing; the hip dips with them.
+    const phase = (walked / STRIDE) * Math.PI;
+    const swing = 28 * Math.sin(phase);
+    return {
+      ...STAND,
+      hx: STAND.hx + walked,
+      hy: 12 * Math.cos((swing * Math.PI) / 180),
+      thighF: swing,
+      shinF: swing - 6 * Math.max(0, Math.sin(phase + 1)),
+      thighB: -swing,
+      shinB: -swing - 6 * Math.max(0, -Math.sin(phase + 1)),
+      armF: -swing * 0.8,
+      foreF: -swing * 0.8 + 8,
+      armB: swing * 0.8,
+      foreB: swing * 0.8 + 8,
+      tilt: -4,
+    };
+  }
+  // Out in the rain, looking at the mountains: now and then they lift their
+  // face and open their arms to it.
+  const here = (s - RAIN_WALK) - walk / WALK_SPEED;
+  const base = { ...STAND, hx: STAND.hx + walk, tilt: -8 * ease(Math.min(1, here / 0.5)) };
+  const cycle = here % 9;
+  // Arms spread wide, palms up: from the side, one reaches forward and the
+  // other back.
+  const open = { ...base, tilt: -22, armF: 78, foreF: 100, armB: -62, foreB: -80, lean: -4, face: "enjoy" as const };
+  let t = 0;
+  if (here > 1.5) {
+    if (cycle < 2.5) t = 0;
+    else if (cycle < 3.2) t = ease((cycle - 2.5) / 0.7);
+    else if (cycle < 6.6) t = 1;
+    else if (cycle < 7.3) t = 1 - ease((cycle - 6.6) / 0.7);
+  }
+  const pose = blend(base, open, t);
+  // A slow sway with the arms open.
+  if (t > 0) {
+    const sway = Math.sin(here * 1.7) * 4 * t;
+    pose.armF += sway;
+    pose.armB -= sway;
+  }
+  return pose;
+}
+
+// How far they walk: out past the right edge of the crown, ending with their
+// feet together, but never into the river or off the screen (on a phone the
+// river runs close by, so they stop on its bank).
+export function walkLength(scape: { sitter: { x: number; texel: number }; crownRight: number; standRight: number }) {
+  const { x, texel } = scape.sitter;
+  const from = x / texel + 4 + STAND.hx;
+  const want = Math.ceil((scape.crownRight / texel + 6 - from) / STRIDE) * STRIDE;
+  const room = Math.floor((scape.standRight / texel - from) / STRIDE) * STRIDE;
+  return Math.max(STRIDE, Math.min(want, room));
 }
 
 // ---------------------------------------------------------------------------
@@ -431,12 +704,15 @@ export interface Landscape {
   sitter: {
     x: number;
     y: number;
-    frame: (head: SitterHead, gaze: number, blink: boolean, hand: number) => HTMLCanvasElement;
+    frame: (head: SitterHead, gaze: number, blink: boolean, hand: number, lid?: Lid) => HTMLCanvasElement;
+    stander: (pose: RigPose, head: SitterHead, gaze: number, blink: boolean) => HTMLCanvasElement;
     width: number;
     height: number;
     texel: number;
   };
   canopy: { x: number; y: number; w: number; h: number };
+  crownRight: number; // the right edge of the blossom crown, in pixels
+  standRight: number; // the furthest right the character can stand: dry land, on screen
   river: Array<{ y: number; x0: number; x1: number }>;
 }
 
@@ -747,12 +1023,26 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
   const glow = scene.night ? 0.28 : 0.06;
   // Character frames are drawn on first use and kept.
   const frameCache = new Map<string, HTMLCanvasElement>();
-  const frame = (head: SitterHead, gaze: number, blink: boolean, hand: number) => {
-    const key = `${head}:${gaze}:${blink ? 1 : 0}:${hand}`;
+  const frame = (head: SitterHead, gaze: number, blink: boolean, hand: number, lid: Lid = 0) => {
+    const key = `${head}:${gaze}:${blink ? 1 : 0}:${hand}:${lid}`;
     let canvas = frameCache.get(key);
     if (!canvas) {
-      canvas = renderSitter(texel, dpr, blink, hand, grade, glow, head, gaze);
+      canvas = renderSitter(texel, dpr, blink, hand, grade, glow, head, gaze, lid);
       frameCache.set(key, canvas);
+    }
+    return canvas;
+  };
+  // Standing frames, keyed by the pose rounded to what the texel grid can show.
+  const rigCache = new Map<string, HTMLCanvasElement>();
+  const stander = (pose: RigPose, head: SitterHead, gaze: number, blink: boolean) => {
+    const q = { ...pose, hx: 0 };
+    for (const k of NUMERIC) q[k] = k === "hy" ? Math.round(q[k] * 2) / 2 : Math.round(q[k] / 3) * 3;
+    const key = `${NUMERIC.map((k) => q[k]).join(",")}:${pose.face}:${head}:${gaze}:${blink ? 1 : 0}`;
+    let canvas = rigCache.get(key);
+    if (!canvas) {
+      canvas = renderStander(texel, dpr, grade, q, head, gaze, blink);
+      rigCache.set(key, canvas);
+      if (rigCache.size > 240) rigCache.delete(rigCache.keys().next().value as string);
     }
     return canvas;
   };
@@ -777,11 +1067,15 @@ function renderLandscape(width: number, height: number, dpr: number, scene: Scen
       x: treeX + bp,
       y: seatY - SITTER.length * texel,
       frame,
+      stander,
       width: SITTER[0].length * texel,
       height: SITTER.length * texel,
       texel,
     },
     canopy: { x: treeX + bp / 2, y: seatY - 6.5 * bp, w: 8 * bp, h: 3 * bp },
+    crownRight: treeX + (TREE_MIN_C + TREE[0].length) * bp,
+    // At their depth one world block is `bp` pixels across.
+    standRight: Math.min(W - bp, W / 2 + (riverX(zc) - riverHalf) * bp - bp * 0.75),
     river,
   };
 }
@@ -818,6 +1112,78 @@ export function drawSitter(
     ctx.fillStyle = noise(r, tick) < 0.5 ? "rgba(255,255,255,0.55)" : "rgba(125,211,252,0.35)";
     ctx.fillRect(sitter.x + 15 * p, sitter.y + r * p, p, p);
   }
+}
+
+// Where the character can be clicked, in page pixels.
+export type CharacterBox = { x: number; y: number; w: number; h: number; headX: number; headY: number; texel: number };
+
+export function sittingBox(scape: Landscape): CharacterBox {
+  const s = scape.sitter;
+  return { x: s.x, y: s.y, w: s.width * 0.75, h: s.height, headX: s.x + 4 * s.texel, headY: s.y + 4 * s.texel, texel: s.texel };
+}
+
+// In the rain: they close the laptop, set it down by the trunk, get up and
+// walk out from under the tree to stand in the rain facing the mountains.
+// `since` is in milliseconds from when they notice the rain; Infinity shows
+// them already out there. Returns where they can be clicked, or null while
+// they are getting up and walking.
+export function drawRainStroll(
+  ctx: CanvasRenderingContext2D,
+  scape: Landscape,
+  since: number,
+  clock: number,
+  calm: boolean,
+  head: SitterHead = "side",
+  gaze = 0
+): CharacterBox | null {
+  const { sitter } = scape;
+  const p = sitter.texel;
+  const s = since / 1000;
+  const blink = !calm && clock % 4300 < 140;
+  if (s < RAIN_RISE) {
+    const lid: Lid = s < RAIN_CLOSE ? 0 : s < RAIN_SHUT ? 1 : 2;
+    ctx.drawImage(sitter.frame(head, gaze, blink, 0, lid), sitter.x, sitter.y, sitter.width, sitter.height);
+    if (lid === 0) {
+      for (let r = 12; r <= 17; r++) {
+        ctx.fillStyle = noise(r, Math.floor(clock / 300)) < 0.5 ? "rgba(255,255,255,0.55)" : "rgba(125,211,252,0.35)";
+        ctx.fillRect(sitter.x + 15 * p, sitter.y + r * p, p, p);
+      }
+    }
+    return sittingBox(scape);
+  }
+  const ground = scape.groundAt(0);
+  // The shut laptop, left on the grass at the foot of the trunk.
+  const deck = scape.grade(hex(SITTER_COLORS.L));
+  const edge = scape.grade(hex(SITTER_COLORS.l));
+  ctx.fillStyle = css(deck);
+  ctx.fillRect(sitter.x + 1 * p, ground - 2 * p, 8 * p, p);
+  ctx.fillStyle = css(edge);
+  ctx.fillRect(sitter.x + 1 * p, ground - p, 8 * p, p);
+  ctx.fillRect(sitter.x + 9 * p, ground - 2 * p, p, 2 * p);
+
+  const walk = walkLength(scape);
+  const pose = rainPose(Number.isFinite(s) ? s : 1e6, walk);
+  const hx = Math.round(pose.hx);
+  const canvas = sitter.stander(pose, head, gaze, blink && pose.face === "side");
+  const left = sitter.x + (4 - RIG_ORIGIN + hx) * p;
+  ctx.drawImage(canvas, left, ground - RIG_ROWS * p, RIG_COLS * p, RIG_ROWS * p);
+
+  const arrived = hx >= Math.round(STAND.hx + walk);
+  if (!arrived) return null;
+  const centre = sitter.x + (4 + hx) * p;
+  // Rain bouncing off their head.
+  if (!calm) {
+    for (let k = 0; k < 3; k++) {
+      const slot = Math.floor(clock / 420 + k * 0.33);
+      const phase = (clock / 420 + k * 0.33) % 1;
+      if (noise(k, slot, 9) > 0.55) continue;
+      const x = centre + Math.round((noise(k, slot, 3) - 0.5) * 8) * p + Math.round(phase * 2 * (k - 1)) * p;
+      const y = ground - (33 + phase * 2) * p;
+      ctx.fillStyle = `rgba(224, 242, 254, ${0.85 * (1 - phase)})`;
+      ctx.fillRect(x, y, Math.max(2, p / 2), Math.max(2, p / 2));
+    }
+  }
+  return { x: centre - 4 * p, y: ground - 32 * p, w: 9 * p, h: 32 * p, headX: centre, headY: ground - 28 * p, texel: p };
 }
 
 export function drawAmbientLife(ctx: CanvasRenderingContext2D, scape: Landscape, clock: number, calm: boolean) {

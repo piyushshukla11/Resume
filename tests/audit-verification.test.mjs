@@ -404,3 +404,34 @@ test("weather-clouds: the sky is the same on every page at the same moment", asy
   }
   assert.notDeepEqual(cloudFieldAt(clock, 1440, 900, 8, hashSeed("sky", "rain")).map((c) => c.y), pageA.map((c) => c.y));
 });
+
+test("rain: the character gets up, walks out from under the tree and stays on dry land", async () => {
+  const { rainPose, walkLength } = await import("../lib/pixel-landscape.ts");
+  const texel = 7;
+  const scape = { sitter: { x: 434, texel }, crownRight: 662, standRight: 1800 };
+  const walk = walkLength(scape);
+  // Past the crown, with the head (4 texels either side of the body) clear of it.
+  const centre = scape.sitter.x / texel + 4 + 5.5 + walk;
+  assert.ok((centre - 4) * texel > scape.crownRight, "they stand out from under the blossoms");
+
+  const seated = rainPose(1.9, walk);
+  assert.ok(seated.hy < 3 && seated.hx === 0, "getting up starts from where they sat");
+
+  // Walking: legs straight, so the feet stay on the ground as the hip dips.
+  for (let s = 3.6; s < 6; s += 0.05) {
+    const pose = rainPose(s, walk);
+    assert.ok(Math.abs(pose.hy - 12 * Math.cos((pose.thighF * Math.PI) / 180)) < 1e-9);
+  }
+  // Arrived: feet together, at the end of the walk, and they stay there.
+  for (const s of [20, 60, 1e6]) {
+    const pose = rainPose(s, walk);
+    assert.equal(pose.hx, 5.5 + walk);
+    assert.equal(pose.hy, 12);
+    assert.equal(pose.thighF, 0);
+  }
+
+  // A phone: the river is close, so they stop on its bank.
+  const phone = { sitter: { x: 163, texel: 4 }, crownRight: 291, standRight: 274 };
+  const short = walkLength(phone);
+  assert.ok((phone.sitter.x / 4 + 9.5 + short) * 4 <= phone.standRight, "never into the river");
+});
