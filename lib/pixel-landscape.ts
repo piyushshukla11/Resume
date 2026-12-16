@@ -1,16 +1,26 @@
-// Block-built scene behind every page.
-//   Left:  an isometric slab of ground with a cherry blossom tree and a
-//          character sitting under it with a laptop.
-//   Right: an empty grassy hill in front of snow-covered mountains.
-// The static scene is a pure function of the viewport size and the weather and
-// is drawn once into offscreen canvases. The animated bits (the character,
-// falling petals, fireflies) are drawn each frame from the wall clock, so every
-// page and tab shows the same view at the same moment.
+// Block-world scenery behind every page.
+//
+// Everything is built from cubes one block wide, measured from the eye height
+// of the character (1.62 blocks): flat grass plains with one-block ledges, a
+// river set one block into the ground, wooded hills, and stone mountains with
+// snow on top. The terrain is ray-cast block by block through a heightfield,
+// so every visible face is a real block face with its own texture and light.
+// On the left, a block-built cherry tree and an original block-built character
+// sitting against it with a laptop, facing the mountains.
+//
+// The static scene is a pure function of the viewport size and the weather. It
+// is rendered once, at one pixel per screen block, into buffers that the GPU
+// scales up, and cached so moving between pages reuses it. The animated bits
+// are drawn each frame from the wall clock, so every page shows the same view.
 
 export type SceneWeather = "clear" | "cloudy" | "rain" | "snow" | "fog";
 export type Scene = { weather: SceneWeather; night: boolean };
 
 type RGB = [number, number, number];
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
 
 const hex = (value: string): RGB => [
   parseInt(value.slice(1, 3), 16),
@@ -23,12 +33,30 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [
   a[2] + (b[2] - a[2]) * t,
 ];
 const scale = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
+const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
+const smoothstep = (a: number, b: number, v: number) => {
+  const t = clamp((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
 const css = (c: RGB, alpha = 1) =>
   alpha >= 1
     ? `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`
     : `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${alpha})`;
+const frac = (v: number) => v - Math.floor(v);
 
-// Small deterministic hash: the same texel always gets the same colour.
+// 4x4 ordered dither for the sky gradient.
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const bayer = (x: number, y: number) => BAYER[((y & 3) << 2) | (x & 3)];
+
+function hash2(x: number, y: number, seed: number) {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed | 0, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function hash4(a: number, b: number, c: number, d: number) {
+  return hash2(Math.imul(a | 0, 73856093) ^ (b | 0), Math.imul(c | 0, 19349663) ^ (d | 0), 97);
+}
+// Deterministic hash of any numbers (floored).
 function noise(...values: number[]) {
   let h = 2166136261;
   for (const v of values) {
@@ -39,156 +67,620 @@ function noise(...values: number[]) {
   h = Math.imul(h ^ (h >>> 16), 2246822507);
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-const frac = (v: number) => v - Math.floor(v);
-const pick = (list: RGB[], r: number) => list[Math.min(list.length - 1, Math.floor(r * list.length))];
+function valueNoise(x: number, y: number, seed: number) {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi, seed);
+  const b = hash2(xi + 1, yi, seed);
+  const c = hash2(xi, yi + 1, seed);
+  const d = hash2(xi + 1, yi + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x: number, y: number, seed: number, octaves: number) {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    sum += valueNoise(x, y, seed + o * 17) * amp;
+    norm += amp;
+    amp *= 0.5;
+    x *= 2.03;
+    y *= 2.03;
+  }
+  return sum / norm;
+}
+function ridged(x: number, y: number, seed: number, octaves: number) {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let weight = 1;
+  for (let o = 0; o < octaves; o++) {
+    let n = 1 - Math.abs(valueNoise(x, y, seed + o * 31) * 2 - 1);
+    n *= n * weight;
+    weight = clamp(n * 1.8);
+    sum += n * amp;
+    norm += amp;
+    amp *= 0.5;
+    x *= 2.07;
+    y *= 2.07;
+  }
+  return sum / norm;
+}
 
 // ---------------------------------------------------------------------------
 // Palettes
 // ---------------------------------------------------------------------------
 
 const SKY: Record<SceneWeather, [string, string]> = {
-  clear: ["#123f7d", "#6aa7e6"],
-  cloudy: ["#1a2735", "#52677c"],
-  rain: ["#0b131d", "#2e4054"],
-  snow: ["#1b2739", "#7890aa"],
-  fog: ["#1c2836", "#71808f"],
+  clear: ["#4f86d9", "#a9cdf5"],
+  cloudy: ["#4a5d74", "#8e9fb2"],
+  rain: ["#2b3747", "#56667a"],
+  snow: ["#5b6e88", "#b3c1d2"],
+  fog: ["#6b7884", "#a7b2bc"],
 };
-const NIGHT_SKY: [string, string] = ["#030814", "#1a2c52"];
+const NIGHT_SKY: [string, string] = ["#03060f", "#141f3a"];
 
 const GRADE: Record<SceneWeather, { tint: string; amount: number; dim: number }> = {
   clear: { tint: "#ffffff", amount: 0, dim: 1 },
-  cloudy: { tint: "#3b4654", amount: 0.26, dim: 0.9 },
-  rain: { tint: "#1c2633", amount: 0.38, dim: 0.85 },
-  snow: { tint: "#3a4a63", amount: 0.14, dim: 0.97 },
-  fog: { tint: "#56636f", amount: 0.32, dim: 0.95 },
+  cloudy: { tint: "#3b4654", amount: 0.22, dim: 0.88 },
+  rain: { tint: "#1c2633", amount: 0.34, dim: 0.8 },
+  snow: { tint: "#3a4a63", amount: 0.1, dim: 0.95 },
+  fog: { tint: "#56636f", amount: 0.26, dim: 0.92 },
 };
-const NIGHT_GRADE = { tint: "#08122b", amount: 0.58 };
+const NIGHT_GRADE = { tint: "#070d1f", amount: 0.66 };
 
-const BASE = {
-  grass: ["#5fa03a", "#6bad44", "#518c31", "#79b84d"],
-  snow: ["#eef3f8", "#e1e8f1", "#ffffff", "#d5dfeb"],
-  dirt: ["#7b5334", "#87603f", "#6b462a", "#93704c"],
-  stone: ["#7c8087", "#898d93", "#6d7177", "#61656b"],
-  bark: ["#5b3a2e", "#4b2f25", "#6a4536", "#3f2720"],
-  blossom: ["#f9a8d4", "#f7b6da", "#f472b6", "#fbcfe8", "#ec9ac6"],
-  blossomDeep: "#d9539a",
-  rockLit: ["#5d6a7e", "#667388", "#566376"],
-  rockShade: ["#323b4c", "#394355", "#2c3443"],
-  snowLit: ["#f8fafc", "#eef3f9", "#ffffff"],
-  snowShade: ["#c4d1e1", "#b8c7da", "#cdd9e7"],
-  pine: ["#24452f", "#2b5238", "#1f3b29"],
-  hill: ["#4f8f37", "#5a9b3f", "#47832f", "#63a547"],
+// Block textures are random texels from these tones.
+const BLOCKS = {
+  grass: ["#5d9b37", "#67a83e", "#548d32", "#71b346", "#4e8530"],
+  dirt: ["#866043", "#79553a", "#966c4a", "#6c4b33", "#8d6747"],
+  stone: ["#7f7f7f", "#8b8b8b", "#727272", "#959595", "#6a6a6a"],
+  snow: ["#f2f6fa", "#e8eef5", "#ffffff", "#dde5ee", "#f7f9fc"],
+  water: ["#3463c4", "#3b6ccc", "#2f5bb6", "#4677d6"],
+  ice: ["#9bb8e6", "#a9c3ec", "#8fadde", "#b6ccef"],
+  leaves: ["#3d7a29", "#47892f", "#346b23", "#2b5a1d", "#52963a"],
+  log: ["#6b5034", "#5a4129", "#7a5c3d", "#4d3722"],
+  blossom: ["#f2a7c8", "#e98bb6", "#f8c3da", "#dc77a6", "#fbd3e4"],
+  cherryLog: ["#4a2f2a", "#3a2420", "#5a3a33", "#2e1c19"],
+  flowers: ["#f6d55c", "#e2574c", "#ffffff", "#a9b8ff", "#f7a8d0"],
 };
 
-// The character: an original pixel figure in a hoodie, sitting cross-legged
-// and facing the viewer with a laptop on their lap. 16 x 18 cells.
+type Mat = keyof typeof BLOCKS;
+
+// ---------------------------------------------------------------------------
+// The character: original, block-built, side view facing right
+// ---------------------------------------------------------------------------
+// One texel per character. Cube head, four-texel-deep body, legs out flat,
+// laptop on the lap with the screen facing them. 18 x 24 texels.
+
 const SITTER = [
-  "     HHHHHH     ",
-  "    HHHHHHHH    ",
-  "    HHSSSSHH    ",
-  "    HSSSSSSH    ",
-  "    SESSSSES    ",
-  "    SSSSSSSS    ",
-  "     SSssSS     ",
-  "      ssss      ",
-  "    JJJJJJJJ    ",
-  "   JJJJJJJJJJ   ",
-  "  JJlLLLLLLlJJ  ",
-  "  JJlLLLLLLlJJ  ",
-  "  jJlLLgLLLlJj  ",
-  "  jjlLLLLLLljj  ",
-  "   SKKKKKKKKS   ",
-  " PPPPPPPPPPPPPP ",
-  "PPPpPPPPPPPPpPPP",
-  "BBB          BBB",
+  "HHHHHHHH..........",
+  "HHHHHHHH..........",
+  "HHHHSSSH..........",
+  "HHHSBBSS..........",
+  "HHsSWESS..........",
+  "HHsSSSSS..........",
+  "HSSSSSMS..........",
+  "hSSSSSSs..........",
+  ".jJJJD............",
+  ".jJqqD............",
+  ".jJqqD............",
+  "..JqqJ............",
+  "..JqqJ.........Gl.",
+  "..JqqJ.........Gl.",
+  "..JqqJ.........Gl.",
+  "..JqqJ.........Gl.",
+  "..JqqqqqqqqSS..Gl.",
+  "..JjjjjjjjjSS..Gl.",
+  "..JJJJ..LLLLLLLll.",
+  "..JJJJ..llllllll..",
+  "..PPPPPPPPPPPPKKK.",
+  "..PPPPPPPPPPPPKKK.",
+  "..PPPPPPPPPPPPKKK.",
+  "..ppppppppppppkkk.",
 ];
+// Head rows for when they turn toward you: three-quarter, then facing front
+// (with the pupils looking ahead, left or right).
+export type SitterHead = "side" | "three" | "front";
+const HEAD_THREE = [
+  "HHHHHHHH",
+  "HHHHHHHH",
+  "HHHSSSSH",
+  "HHSBBSBB",
+  "HHSWESWE",
+  "HsSSSSSS",
+  "HHSSSMMS",
+  "hSSSSSSs",
+];
+const frontHead = (eyes: string) => [
+  "HHHHHHHH",
+  "HHHHHHHH",
+  "HSSSSSSH",
+  "SBBSSBBS",
+  eyes,
+  "SSSSSSSS",
+  "SSSMMSSS",
+  "sSSSSSSs",
+];
+const HEAD_FRONT: Record<number, string[]> = {
+  [-1]: frontHead("SEWSSEWS"),
+  0: frontHead("SWESSEWS"),
+  1: frontHead("SWESSWES"),
+};
+
+// 0: open, 1: half shut, 2: shut.
+export type Lid = 0 | 1 | 2;
+// The lid halfway down, hinged at the far end of the keyboard.
+const LID_HALF: Record<string, string> = {
+  "17,16": "l",
+  "17,15": "G",
+  "16,15": "l",
+  "16,14": "G",
+  "15,14": "l",
+  "15,13": "G",
+};
+
 const SITTER_COLORS: Record<string, string> = {
-  H: "#2a1d17",
+  H: "#2a1b12",
+  h: "#1a100a",
   S: "#c68a5e",
   s: "#a56e48",
-  E: "#1a1a1a",
-  J: "#2f7fa3",
-  j: "#245f7a",
-  l: "#5b6573",
-  L: "#a3acb8",
-  g: "#4ade80",
-  K: "#374151",
-  P: "#2e3b52",
-  p: "#232d3f",
-  B: "#e5e7eb",
+  W: "#f3efe9",
+  E: "#1b120d",
+  B: "#24160e",
+  M: "#8e4f3a",
+  J: "#c96f24",
+  j: "#8f4a16",
+  q: "#e08a35",
+  D: "#f1ede4",
+  P: "#2f4271",
+  p: "#21304f",
+  K: "#e6e9ed",
+  k: "#8b929e",
+  L: "#a3abb6",
+  l: "#5d6573",
+  G: "#bfe9ff",
 };
 
-// ---------------------------------------------------------------------------
-// Isometric box rasteriser
-// ---------------------------------------------------------------------------
-
-type Face = "top" | "left" | "right";
-type Shader = (i: number, j: number, k: number, face: Face) => RGB | null;
-interface Iso {
-  ox: number;
-  oy: number;
-  a: number; // half the width of a tile; a tile is 2a wide and a tall
-  u: number; // screen pixel size
-  width: number;
-  height: number;
-}
-
-// Projects world (i, j, k) to the screen. k is up, in tiles.
-const project = (iso: Iso, i: number, j: number, k: number) => ({
-  x: iso.ox + (i - j) * iso.a,
-  y: iso.oy + ((i + j) * iso.a) / 2 - k * iso.a,
-});
-
-// Fills the three visible faces of a box pixel by pixel by mapping each screen
-// pixel back to world coordinates, so the textures stay crisp at any size.
-function rasterBox(
-  ctx: CanvasRenderingContext2D,
-  iso: Iso,
-  i0: number,
-  j0: number,
-  k0: number,
-  ni: number,
-  nj: number,
-  nk: number,
-  shade: Shader
+function renderSitter(
+  p: number,
+  dpr: number,
+  blink: boolean,
+  hand: number,
+  grade: (c: RGB) => RGB,
+  glow: number,
+  head: SitterHead = "side",
+  gaze = 0,
+  lid: Lid = 0
 ) {
-  const { a, u } = iso;
-  const { x: cx, y: cy } = project(iso, i0, j0, k0 + nk);
-  const x0 = Math.max(0, Math.floor((cx - nj * a) / u) * u);
-  const x1 = Math.min(iso.width, cx + ni * a);
-  const y0 = Math.max(0, Math.floor(cy / u) * u);
-  const y1 = Math.min(iso.height, cy + ((ni + nj) * a) / 2 + nk * a);
-  const split = cx + (ni - nj) * a;
-  let last = "";
-  for (let px = x0; px < x1; px += u) {
-    const X = px + u / 2;
-    for (let py = y0; py < y1; py += u) {
-      const Y = py + u / 2;
-      const su = (X - cx) / a;
-      const sv = (Y - cy) / (a / 2);
-      const fi = (su + sv) / 2;
-      const fj = (sv - su) / 2;
-      let color: RGB | null = null;
-      if (fi >= 0 && fi < ni && fj >= 0 && fj < nj) {
-        color = shade(i0 + fi, j0 + fj, k0 + nk, "top");
-      } else if (X < split) {
-        const s = (X - (cx - nj * a)) / a;
-        const d = (Y - (cy + (nj * a) / 2 + (s * a) / 2)) / a;
-        if (s >= 0 && s < ni && d >= 0 && d < nk) color = shade(i0 + s, j0 + nj, k0 + nk - d, "left");
-      } else {
-        const t = (cx + ni * a - X) / a;
-        const d = (Y - (cy + (ni * a) / 2 + (t * a) / 2)) / a;
-        if (t >= 0 && t < nj && d >= 0 && d < nk) color = shade(i0 + ni, j0 + t, k0 + nk - d, "right");
+  const rows = SITTER.length;
+  const cols = SITTER[0].length;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(cols * p * dpr);
+  canvas.height = Math.ceil(rows * p * dpr);
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let key = SITTER[r][c];
+      if (r < 8 && c < 8 && head !== "side") key = (head === "three" ? HEAD_THREE : HEAD_FRONT[gaze])[r][c];
+      // The screen folds down onto the keys: half shut, then shut.
+      if (lid !== 0 && r >= 12 && r <= 17 && c >= 15) key = ".";
+      if (lid === 1) {
+        const fold = LID_HALF[`${r},${c}`];
+        if (fold) key = fold;
+      } else if (lid === 2 && r === 17 && c >= 13 && c <= 16) {
+        key = c === 16 ? "l" : "L";
       }
-      if (!color) continue;
-      const style = css(color);
-      if (style !== last) {
-        ctx.fillStyle = style;
-        last = style;
-      }
-      ctx.fillRect(px, py, u, u);
+      if (key === ".") continue;
+      if (blink && (key === "W" || key === "E")) key = "s";
+      let row = r;
+      // Hands take turns tapping the keys.
+      if (key === "S" && r >= 16 && ((hand === 1 && c === 12) || (hand === 0 && c === 11))) row -= 1;
+      // A little texture in every texel, like a block skin.
+      const tint = 0.95 + hash2(r, c, 5) * 0.1;
+      let base = key === "G" ? hex(SITTER_COLORS[key]) : grade(hex(SITTER_COLORS[key]));
+      // The laptop screen lights the face and hands.
+      if (lid === 0 && (key === "S" || key === "s" || key === "q") && c >= 4 && (head === "side" || r >= 8)) base = mix(base, hex("#bfe9ff"), glow * (key === "q" ? 0.5 : 1));
+      ctx.fillStyle = css(scale(base, tint));
+      ctx.fillRect(c * p, row * p, p, p);
     }
   }
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// The character on their feet: a block rig, side view facing right
+// ---------------------------------------------------------------------------
+// Limbs are blocks that swing from their joints, drawn texel by texel so they
+// stay crisp at any angle. Same proportions as the sitting sprite: an 8-texel
+// head, a 12-texel body four texels deep, 12-texel legs.
+
+// Angles in degrees. Limb angles are measured from pointing straight down,
+// positive swinging forward. `lean` tips the body forward, `tilt` tips the
+// head back (negative) or down.
+export type RigPose = {
+  hx: number; // hip, in texels from the body's resting spot
+  hy: number; // hip height above the ground, in texels
+  lean: number;
+  thighF: number;
+  shinF: number;
+  thighB: number;
+  shinB: number;
+  armF: number;
+  foreF: number;
+  armB: number;
+  foreB: number;
+  tilt: number;
+  face: "side" | "enjoy";
+};
+
+const HEAD_SIDE = SITTER.slice(0, 8).map((row) => row.slice(0, 8));
+const HEAD_ENJOY = [
+  "HHHHHHHH",
+  "HHHHHHHH",
+  "HHHHSSSH",
+  "HHHSSSSS",
+  "HHsSBBSS",
+  "HHsSSSSS",
+  "HSSSSMMS",
+  "hSSSSSSs",
+];
+
+const RIG_COLS = 34;
+const RIG_ROWS = 44;
+const RIG_ORIGIN = 13; // the column the body's centre line runs through
+
+type Seg = {
+  px: number;
+  py: number;
+  ax: number; // unit vector along the part, from its joint
+  ay: number;
+  bx: number; // unit vector across the part, pointing forward
+  by: number;
+  len: number;
+  u0: number;
+  u1: number;
+  key: (u: number, v: number) => string | null;
+  shade: number;
+};
+
+const limb = (px: number, py: number, deg: number, len: number, u0: number, u1: number, shade: number, key: Seg["key"]): Seg => {
+  const a = (deg * Math.PI) / 180;
+  return { px, py, ax: Math.sin(a), ay: -Math.cos(a), bx: Math.cos(a), by: Math.sin(a), len, u0, u1, key, shade };
+};
+const upward = (px: number, py: number, deg: number, len: number, u0: number, u1: number, shade: number, key: Seg["key"]): Seg => {
+  const a = (deg * Math.PI) / 180;
+  return { px, py, ax: Math.sin(a), ay: Math.cos(a), bx: Math.cos(a), by: -Math.sin(a), len, u0, u1, key, shade };
+};
+const end = (s: Seg): [number, number] => [s.px + s.ax * s.len, s.py + s.ay * s.len];
+
+function renderStander(
+  p: number,
+  dpr: number,
+  grade: (c: RGB) => RGB,
+  pose: RigPose,
+  head: SitterHead,
+  gaze: number,
+  blink: boolean
+) {
+  const pants = (u: number) => (u < -1 ? "p" : "P");
+  const thigh = (u: number) => pants(u);
+  const shin = (u: number, v: number) => {
+    if (v >= 4) return v >= 5 ? "k" : "K";
+    return u >= 2 ? null : pants(u);
+  };
+  // The back edge of the sleeve is shaded, so the arm reads against the body.
+  const upperArm = (u: number) => (u < 0 ? "j" : "q");
+  const foreArm = (u: number, v: number) => (v >= 4 ? "S" : u < 0 ? "j" : "q");
+  const torso = (u: number, v: number) => {
+    if (u < -2) return v >= 9 ? "j" : null; // the hood, behind the neck
+    if (v < 1) return "j";
+    if (u >= 1 && v >= 9) return "D";
+    return "J";
+  };
+
+  const hip: [number, number] = [0, pose.hy];
+  const body = upward(hip[0], hip[1], pose.lean, 12, -3, 2, 1, torso);
+  const leanRad = (pose.lean * Math.PI) / 180;
+  const shoulder: [number, number] = [hip[0] + Math.sin(leanRad) * 11, hip[1] + Math.cos(leanRad) * 11];
+  const neck = end(body);
+  const legs = (thighDeg: number, shinDeg: number, shade: number) => {
+    const t = limb(hip[0], hip[1], thighDeg, 6, -2, 2, shade, thigh);
+    const [kx, ky] = end(t);
+    return [t, limb(kx, ky, shinDeg, 6, -2, 3, shade, shin)];
+  };
+  const arm = (upperDeg: number, foreDeg: number, shade: number) => {
+    const a = limb(shoulder[0], shoulder[1], upperDeg, 5, -1, 1, shade, upperArm);
+    const [ex, ey] = end(a);
+    return [a, limb(ex, ey, foreDeg, 6, -1, 1, shade, foreArm)];
+  };
+  const facing = head !== "side";
+  const rows = facing ? (head === "three" ? HEAD_THREE : HEAD_FRONT[gaze]) : pose.face === "enjoy" ? HEAD_ENJOY : HEAD_SIDE;
+  // The head stays nearly level as the body leans, so the face stays readable.
+  const headDeg = pose.lean * 0.35 + (facing ? 0 : pose.tilt);
+  const headSeg = upward(neck[0], neck[1], Math.abs(headDeg) < 4 ? 0 : headDeg, 8, -4, 4, 1, (u, v) => {
+    let key = rows[7 - Math.floor(v)][Math.floor(u + 4)];
+    if (blink && (key === "W" || key === "E")) key = "s";
+    return key;
+  });
+  // Far side first, so the near arm and leg cover it.
+  const parts: Seg[] = [
+    ...arm(pose.armB, pose.foreB, 0.72),
+    ...legs(pose.thighB, pose.shinB, 0.78),
+    body,
+    ...legs(pose.thighF, pose.shinF, 1),
+    headSeg,
+    ...arm(pose.armF, pose.foreF, 1),
+  ];
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(RIG_COLS * p * dpr);
+  canvas.height = Math.ceil(RIG_ROWS * p * dpr);
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let r = 0; r < RIG_ROWS; r++) {
+    for (let c = 0; c < RIG_COLS; c++) {
+      const x = c + 0.5 - RIG_ORIGIN;
+      const y = RIG_ROWS - (r + 0.5);
+      let key: string | null = null;
+      let shade = 1;
+      for (const s of parts) {
+        const dx = x - s.px;
+        const dy = y - s.py;
+        const v = dx * s.ax + dy * s.ay;
+        if (v < 0 || v >= s.len) continue;
+        const u = dx * s.bx + dy * s.by;
+        if (u < s.u0 || u >= s.u1) continue;
+        const k = s.key(u, v);
+        if (k && k !== ".") {
+          key = k;
+          shade = s.shade;
+        }
+      }
+      if (!key) continue;
+      const tint = (0.95 + hash2(r, c, 5) * 0.1) * shade;
+      ctx.fillStyle = css(scale(grade(hex(SITTER_COLORS[key])), tint));
+      ctx.fillRect(c * p, r * p, p, p);
+    }
+  }
+  return canvas;
+}
+
+// The rain sequence, in seconds from when they notice the rain.
+const RAIN_CLOSE = 0.9; // the lid starts down
+const RAIN_SHUT = 1.25;
+const RAIN_RISE = 1.9; // the laptop is set down and they start to get up
+const RAIN_WALK = RAIN_RISE + 1.6;
+const STRIDE = 11.25; // texels covered by one step
+const WALK_SPEED = 13; // texels a second
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const ease = (t: number) => t * t * (3 - 2 * t);
+const STAND: RigPose = {
+  hx: 5.5, hy: 12, lean: 0, thighF: 0, shinF: 0, thighB: 0, shinB: 0, armF: 0, foreF: 0, armB: 0, foreB: 0, tilt: 0, face: "side",
+};
+const RISE: Array<[number, Partial<RigPose>]> = [
+  [0, { hx: 0, hy: 2.5, lean: 12, thighF: 125, shinF: 8, thighB: 118, shinB: 4, armF: 35, foreF: 70, armB: 30, foreB: 65 }],
+  [0.5, { hx: 1.5, hy: 7, lean: 30, thighF: 80, shinF: -10, thighB: 76, shinB: -12, armF: 40, foreF: 50, armB: 36, foreB: 46 }],
+  [1.0, { hx: 4.5, hy: 11.5, lean: 8, thighF: 15, shinF: -5, thighB: 12, shinB: -6, armF: 10, foreF: 15, armB: 8, foreB: 12 }],
+  [1.3, {}],
+];
+const NUMERIC = ["hx", "hy", "lean", "thighF", "shinF", "thighB", "shinB", "armF", "foreF", "armB", "foreB", "tilt"] as const;
+
+function blend(a: RigPose, b: RigPose, t: number): RigPose {
+  const out = { ...a, face: t < 0.5 ? a.face : b.face };
+  for (const k of NUMERIC) out[k] = lerp(a[k], b[k], t);
+  return out;
+}
+
+// Where they are and how they stand, `s` seconds into the sequence, with the
+// walk ending `walk` texels to the right of where they get up.
+export function rainPose(s: number, walk: number): RigPose {
+  const rise = s - RAIN_RISE;
+  if (rise < RISE[RISE.length - 1][0]) {
+    let i = 0;
+    while (rise > RISE[i + 1][0]) i++;
+    const a = { ...STAND, ...RISE[i][1] };
+    const b = { ...STAND, ...RISE[i + 1][1] };
+    return blend(a, b, ease((rise - RISE[i][0]) / (RISE[i + 1][0] - RISE[i][0])));
+  }
+  const walked = Math.max(0, (s - RAIN_WALK) * WALK_SPEED);
+  if (walked < walk) {
+    // Straight block legs, as blocks would swing; the hip dips with them.
+    const phase = (walked / STRIDE) * Math.PI;
+    const swing = 28 * Math.sin(phase);
+    return {
+      ...STAND,
+      hx: STAND.hx + walked,
+      hy: 12 * Math.cos((swing * Math.PI) / 180),
+      thighF: swing,
+      shinF: swing - 6 * Math.max(0, Math.sin(phase + 1)),
+      thighB: -swing,
+      shinB: -swing - 6 * Math.max(0, -Math.sin(phase + 1)),
+      armF: -swing * 0.8,
+      foreF: -swing * 0.8 + 8,
+      armB: swing * 0.8,
+      foreB: swing * 0.8 + 8,
+      tilt: -4,
+    };
+  }
+  // Out in the rain, looking at the mountains: now and then they lift their
+  // face and open their arms to it.
+  const here = (s - RAIN_WALK) - walk / WALK_SPEED;
+  const base = { ...STAND, hx: STAND.hx + walk, tilt: -8 * ease(Math.min(1, here / 0.5)) };
+  const cycle = here % 9;
+  // Arms spread wide, palms up: from the side, one reaches forward and the
+  // other back.
+  const open = { ...base, tilt: -22, armF: 78, foreF: 100, armB: -62, foreB: -80, lean: -4, face: "enjoy" as const };
+  let t = 0;
+  if (here > 1.5) {
+    if (cycle < 2.5) t = 0;
+    else if (cycle < 3.2) t = ease((cycle - 2.5) / 0.7);
+    else if (cycle < 6.6) t = 1;
+    else if (cycle < 7.3) t = 1 - ease((cycle - 6.6) / 0.7);
+  }
+  const pose = blend(base, open, t);
+  // A slow sway with the arms open.
+  if (t > 0) {
+    const sway = Math.sin(here * 1.7) * 4 * t;
+    pose.armF += sway;
+    pose.armB -= sway;
+  }
+  return pose;
+}
+
+// How far they walk: out past the right edge of the crown, ending with their
+// feet together, but never into the river or off the screen (on a phone the
+// river runs close by, so they stop on its bank).
+export function walkLength(scape: { sitter: { x: number; texel: number }; crownRight: number; standRight: number }) {
+  const { x, texel } = scape.sitter;
+  const from = x / texel + 4 + STAND.hx;
+  const want = Math.ceil((scape.crownRight / texel + 6 - from) / STRIDE) * STRIDE;
+  const room = Math.floor((scape.standRight / texel - from) / STRIDE) * STRIDE;
+  return Math.max(STRIDE, Math.min(want, room));
+}
+
+// ---------------------------------------------------------------------------
+// The block-built cherry tree, side view
+// ---------------------------------------------------------------------------
+// The crown, drawn top row first; the trunk stands under the middle column.
+// L leaves, d leaves in the crown's own shadow, . empty. Rows 4-7 are open
+// space where the trunk and branches show.
+const TREE = [
+  "..LLLLL..",
+  ".LLLLLLL.",
+  "LLLLLLLLL",
+  "LLdddddLL",
+  ".........",
+  ".........",
+  ".........",
+  ".........",
+];
+const TREE_MIN_C = -4;
+// Wood as strokes, in blocks from the foot of the trunk (x right, y up):
+// [x0, y0, x1, y1, width at start, width at end].
+const TREE_WOOD: Array<[number, number, number, number, number, number]> = [
+  [0, 0, 0.12, 3.1, 0.95, 0.78],
+  [0.05, 2.6, -2.3, 4.5, 0.6, 0.34],
+  [0.1, 2.8, 2.4, 4.6, 0.6, 0.34],
+  [0.1, 3.0, 0.45, 5.2, 0.52, 0.3],
+  [0, 0.1, -0.75, 0, 0.42, 0.2],
+  [0, 0.1, 0.7, 0, 0.42, 0.2],
+];
+
+function renderTree(bp: number, dpr: number, grade: (c: RGB) => RGB, snowy: boolean) {
+  const T = 16; // texels per block side
+  const t = bp / T;
+  const rows = TREE.length;
+  const colsN = TREE[0].length;
+  const width = colsN * bp;
+  const height = rows * bp + bp; // room for hanging blossom
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(width * dpr);
+  canvas.height = Math.ceil(height * dpr);
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const log = BLOCKS.cherryLog.map((c) => grade(hex(c)));
+  const leaves = BLOCKS.blossom.map((c) => grade(hex(c)));
+  const snow = BLOCKS.snow.map((c) => grade(hex(c)));
+  const at = (r: number, c: number) => (r < 0 || r >= rows || c < 0 || c >= colsN ? "." : TREE[r][c]);
+  const put = (x: number, y: number, color: RGB, w = t, h = t) => {
+    ctx.fillStyle = css(color);
+    ctx.fillRect(x, y, w, h);
+  };
+  // Leaves in the crown's shadow go behind the wood.
+  const drawLeaves = (onlyShadow: boolean) => {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < colsN; c++) {
+        const kind = at(r, c);
+        if (kind === "." || (kind === "d") !== onlyShadow) continue;
+        const x0 = c * bp;
+        const y0 = r * bp;
+        const shadow = kind === "d";
+        const openAbove = at(r - 1, c) === "." ;
+        const openBelow = at(r + 1, c) === "." || at(r + 1, c) === "W";
+        const openLeft = at(r, c - 1) === ".";
+        const openRight = at(r, c + 1) === ".";
+        for (let ty = 0; ty < T; ty++) {
+          for (let tx = 0; tx < T; tx++) {
+            // Blossom grows in little clumps of 2x2 texels.
+            const clump = hash4(c * 7 + (tx >> 1), r * 7 + (ty >> 1), 3, 1);
+            let level = 0.35 + clump * 0.5;
+            // Sun from the upper right; the underside and the inside are darker.
+            level += (tx / T) * 0.12 - (ty / T) * 0.18;
+            if (openAbove && ty < 3) level += 0.22;
+            if (openBelow && ty > T - 4) level -= 0.25;
+            if (shadow) level -= 0.42;
+            // Ragged outer edges: some edge texels are missing.
+            const edge = (openAbove && ty < 2) || (openLeft && tx < 2) || (openRight && tx > T - 3) || (openBelow && ty > T - 3);
+            if (edge && hash4(c, r, tx, ty) < 0.45) continue;
+            if (hash4(r, c, tx >> 1, ty >> 1) < 0.07) level -= 0.35; // gaps in the crown
+            const ordered = [leaves[3], leaves[1], leaves[0], leaves[2], leaves[4]]; // dark to light
+            let color = ordered[Math.max(0, Math.min(4, Math.floor(clamp(level) * 4.99)))];
+            if (snowy && openAbove && (ty < 3 || (ty === 3 && clump > 0.5))) color = snow[Math.floor(clump * 4)];
+            put(x0 + tx * t, y0 + ty * t, color);
+          }
+        }
+        // Blossom hanging below the crown's lower edge.
+        if (openBelow && !shadow) {
+          for (let k = 0; k < 3; k++) {
+            if (hash2(c, k, 11) < 0.35) continue;
+            const tx = 2 + Math.floor(hash2(c, k, 12) * (T - 4));
+            const len = 2 + Math.floor(hash2(c, k, 13) * 7);
+            for (let j = 0; j < len; j++) {
+              put(x0 + tx * t, y0 + bp + j * t, j % 3 === 2 ? leaves[0] : leaves[1]);
+              if (j < len - 2) put(x0 + (tx + 1) * t, y0 + bp + j * t, leaves[2]);
+            }
+          }
+        }
+      }
+    }
+  };
+
+  drawLeaves(true);
+  // Trunk and branches: tapered strokes of bark, lit on the sunny right.
+  const footX = (-TREE_MIN_C + 0.5) * bp;
+  const groundY = rows * bp;
+  const texCols = Math.ceil(width / t);
+  const texRows = Math.ceil(height / t);
+  for (let gy = 0; gy < texRows; gy++) {
+    for (let gx = 0; gx < texCols; gx++) {
+      const px = ((gx + 0.5) * t - footX) / bp;
+      const py = (groundY - (gy + 0.5) * t) / bp;
+      let best: { side: number; along: number } | null = null;
+      for (const [x0, y0, x1, y1, w0, w1] of TREE_WOOD) {
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const len2 = dx * dx + dy * dy;
+        const k = clamp(((px - x0) * dx + (py - y0) * dy) / len2);
+        const qx = x0 + dx * k;
+        const qy = y0 + dy * k;
+        const half = (w0 + (w1 - w0) * k) / 2;
+        const ex = px - qx;
+        const ey = py - qy;
+        const d = Math.hypot(ex, ey);
+        if (d > half) continue;
+        // Which side of the stroke: +1 toward the light (right), -1 away.
+        const len = Math.sqrt(len2);
+        const side = ((ex * dy - ey * dx) / len / half) * (dy >= 0 ? 1 : -1);
+        best = { side: -side, along: k * len };
+        break;
+      }
+      if (!best) continue;
+      const grain = hash4(Math.round(best.side * 4), Math.floor(best.along * 6), 5, 3);
+      let color = log[Math.floor(grain * 3)];
+      if (best.side > 0.45) color = scale(color, 1.2);
+      else if (best.side < -0.5) color = scale(log[3], 0.9);
+      if (Math.abs(best.side) > 0.92) color = scale(log[3], 0.75);
+      put(gx * t, gy * t, color);
+    }
+  }
+  drawLeaves(false);
+  return { canvas, width, height, minC: TREE_MIN_C, rows };
 }
 
 // ---------------------------------------------------------------------------
@@ -202,20 +694,51 @@ export interface Landscape {
   scene: Scene;
   back: HTMLCanvasElement;
   land: HTMLCanvasElement;
+  drawW: number; // the block canvases are drawn scaled to this size
+  drawH: number;
+  dpr: number;
+  fore: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number };
   grade: (c: RGB) => RGB;
   surfaceY: (x: number) => number;
   groundAt: (x: number) => number;
-  sitter: { x: number; y: number };
+  sitter: {
+    x: number;
+    y: number;
+    frame: (head: SitterHead, gaze: number, blink: boolean, hand: number, lid?: Lid) => HTMLCanvasElement;
+    stander: (pose: RigPose, head: SitterHead, gaze: number, blink: boolean) => HTMLCanvasElement;
+    width: number;
+    height: number;
+    texel: number;
+  };
   canopy: { x: number; y: number; w: number; h: number };
+  crownRight: number; // the right edge of the blossom crown, in pixels
+  standRight: number; // the furthest right the character can stand: dry land, on screen
+  river: Array<{ y: number; x0: number; x1: number }>;
 }
 
+const cache = new Map<string, Landscape>();
+
 export function buildLandscape(width: number, height: number, dpr: number, scene: Scene): Landscape {
-  const mobile = width < 768;
-  const u = width >= 2000 ? 5 : width >= 1100 ? 4 : width >= 768 ? 3 : 2;
-  const a = 16 * u;
-  const snowy = scene.weather === "snow";
+  const key = `${width}x${height}@${dpr}:${scene.weather}:${scene.night ? 1 : 0}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const scape = renderLandscape(width, height, dpr, scene);
+  cache.set(key, scape);
+  if (cache.size > 6) cache.delete(cache.keys().next().value as string);
+  return scape;
+}
+
+const WATER = 1;
+const LEAVES = 2;
+
+function renderLandscape(width: number, height: number, dpr: number, scene: Scene): Landscape {
   const W = width;
   const H = height;
+  const mobile = W < 768;
+  // Screen pixels per scene pixel: small, so the scene stays sharp.
+  const u = W >= 2200 ? 3 : W >= 768 ? 2 : 1;
+  const snowy = scene.weather === "snow";
+  const foggy = scene.weather === "fog";
 
   // ---- colour grading ----
   const weatherGrade = GRADE[scene.weather];
@@ -227,310 +750,333 @@ export function buildLandscape(width: number, height: number, dpr: number, scene
     if (scene.night) out = mix(out, tintN, NIGHT_GRADE.amount);
     return out;
   };
-  const graded = (list: string[]) => list.map((c) => grade(hex(c)));
+  const tex = {} as Record<Mat, RGB[]>;
+  for (const [name, list] of Object.entries(BLOCKS)) tex[name as Mat] = list.map((c) => grade(hex(c)));
 
   let skyTop = hex(SKY[scene.weather][0]);
   let skyHorizon = hex(SKY[scene.weather][1]);
   if (scene.night) {
-    const nightMix = scene.weather === "clear" ? 1 : 0.72;
+    const nightMix = scene.weather === "clear" ? 1 : 0.75;
     skyTop = mix(skyTop, hex(NIGHT_SKY[0]), nightMix);
     skyHorizon = mix(skyHorizon, hex(NIGHT_SKY[1]), nightMix);
   }
-  const haze = skyHorizon;
+  const fogColor = skyHorizon;
 
-  const makeCanvas = () => {
+  const cols = Math.ceil(W / u);
+  const rowsN = Math.ceil(H / u);
+  const toCanvas = (buf: Uint8ClampedArray) => {
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.floor(W * dpr));
-    canvas.height = Math.max(1, Math.floor(H * dpr));
-    const context = canvas.getContext("2d")!;
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.imageSmoothingEnabled = false;
-    return { canvas, ctx: context };
+    canvas.width = cols;
+    canvas.height = rowsN;
+    canvas.getContext("2d")!.putImageData(new ImageData(buf as Uint8ClampedArray<ArrayBuffer>, cols, rowsN), 0, 0);
+    return canvas;
   };
 
-  // ---- sky: stepped bands with dithered seams ----
-  const back = makeCanvas();
-  {
-    const sky = back.ctx;
-    const bands = 16;
-    const bandH = Math.ceil(H / bands / u) * u;
-    for (let b = 0; b < bands; b++) {
-      sky.fillStyle = css(mix(skyTop, skyHorizon, Math.pow(b / (bands - 1), 1.3)));
-      sky.fillRect(0, b * bandH, W, bandH);
-      if (b > 0) {
-        const y = b * bandH - u * 2;
-        for (let x = 0, n = 0; x < W; x += u, n++) sky.fillRect(x, y + (n % 2) * u, u, u);
-      }
+  // ---- the character's scale sets the scale of everything ----
+  // One block on the character is `bp` pixels. They sit at depth zc, where a
+  // world block is exactly that size, so the world is measured in their blocks.
+  const texel = Math.max(3, Math.round(H / (mobile ? 200 : 150)));
+  const bp = texel * 8;
+  const f = H;
+  const zc = f / bp;
+  const camH = 1.62;
+  const seatY = Math.round(mobile ? H * 0.93 : Math.min(H - 4 * u, Math.max(H * 0.885, 735)));
+  const eyeY = seatY - (camH * f) / zc;
+  const horizonY = Math.floor(eyeY / u) * u;
+
+  // ---- sky: a smooth dithered gradient ----
+  const skyBuf = new Uint8ClampedArray(cols * rowsN * 4);
+  for (let gy = 0; gy < rowsN; gy++) {
+    const t = Math.pow(clamp((gy * u) / horizonY), 1.6);
+    for (let gx = 0; gx < cols; gx++) {
+      const tq = Math.floor(t * 24 + bayer(gx, gy)) / 24;
+      const color = mix(skyTop, skyHorizon, tq);
+      const i = (gy * cols + gx) * 4;
+      skyBuf[i] = color[0];
+      skyBuf[i + 1] = color[1];
+      skyBuf[i + 2] = color[2];
+      skyBuf[i + 3] = 255;
     }
   }
 
-  const land = makeCanvas();
-  const ctx = land.ctx;
+  // ---- world layout (in blocks) ----
+  const lateral = clamp(W / f / 1.6, 0.45, 1.3);
+  const worldX = (sx: number, z: number) => ((sx - W / 2) / f) * z;
+  const zHills = 34;
+  const zMax = 380;
+  const peaks = [
+    { fx: 0.74, z: 130, h: 62, r: 30 },
+    { fx: 0.36, z: 165, h: 56, r: 34 },
+    { fx: 0.55, z: 240, h: 90, r: 55 },
+    { fx: 0.96, z: 105, h: 36, r: 20 },
+    { fx: 0.08, z: 125, h: 36, r: 22 },
+    { fx: 0.2, z: 290, h: 84, r: 60 },
+  ].map((p) => ({ x: worldX(p.fx * W, p.z) / lateral, z: p.z, h: p.h * (mobile ? 0.75 : 1), r: p.r }));
+  const hMax = Math.max(...peaks.map((p) => p.h)) * 1.2 + 14;
 
-  // ---- snow-covered mountains ----
-  const mountainBase = H * (mobile ? 0.8 : 0.86);
-  type Peak = { x: number; h: number };
-  const drawRange = (peaks: Peak[], hazeAmount: number, seed: number) => {
-    const rockLit = graded(BASE.rockLit).map((c) => mix(c, haze, hazeAmount));
-    const rockShade = graded(BASE.rockShade).map((c) => mix(c, haze, hazeAmount));
-    const snowLit = graded(BASE.snowLit).map((c) => mix(c, haze, hazeAmount * 0.7));
-    const snowShade = graded(BASE.snowShade).map((c) => mix(c, haze, hazeAmount * 0.8));
-    for (let px = 0; px < W; px += u) {
-      let top = Infinity;
-      let ownerIdx = -1;
-      peaks.forEach((p, idx) => {
-        const hw = p.h * 1.35;
-        const d = Math.abs(px - p.x);
-        if (d > hw) return;
-        const jag = (noise(px / (u * 2), seed, idx) - 0.5) * u * 3 + Math.sin(px * 0.031 + idx) * u * 2;
-        const y = mountainBase - p.h * (1 - d / hw) + jag;
-        if (y < top) {
-          top = y;
-          ownerIdx = idx;
-        }
-      });
-      if (ownerIdx < 0) continue;
-      const peak = peaks[ownerIdx];
-      const topY = Math.floor(top / u) * u;
-      // Light comes from the upper left; the ridge wanders a little.
-      const ridge = peak.x + Math.sin(px * 0.02 + ownerIdx) * u * 3;
-      const lit = px < ridge;
-      const peakTop = mountainBase - peak.h;
-      const snowLine =
-        peakTop +
-        peak.h * (snowy ? 0.75 : 0.5) +
-        Math.sin(px * 0.045 + ownerIdx * 2) * u * 5 +
-        (noise(px / u, 3, seed) - 0.5) * u * 6;
-      for (let py = topY; py < mountainBase + u; py += u) {
-        const r = noise(px / u, py / u, seed);
-        const inSnow = py < snowLine ? r > 0.012 : r < Math.max(0, 0.28 - (py - snowLine) / (peak.h * 0.25));
-        // Texture in 2x2 pixel texels, and brighter close to the ridge.
-        const tex = noise(Math.floor(px / (u * 2)), Math.floor(py / (u * 2)), seed, inSnow ? 1 : 2);
-        let color = inSnow ? pick(lit ? snowLit : snowShade, tex) : pick(lit ? rockLit : rockShade, tex);
-        const nearRidge = Math.max(0, 1 - Math.abs(px - ridge) / (peak.h * 0.5));
-        color = lit ? mix(color, [255, 255, 255], nearRidge * 0.12) : scale(color, 1 - nearRidge * 0.08);
-        if (py === topY && lit) color = mix(color, [255, 255, 255], 0.25);
-        ctx.fillStyle = css(color);
-        ctx.fillRect(px, py, u, u);
-      }
-    }
-  };
-  drawRange(
-    [
-      { x: W * 0.3, h: H * 0.3 },
-      { x: W * 0.52, h: H * 0.44 },
-      { x: W * 0.7, h: H * 0.37 },
-      { x: W * 0.88, h: H * 0.49 },
-      { x: W * 1.06, h: H * 0.36 },
-    ],
-    0.5,
-    21
-  );
-  // Haze between the ranges, dithered so it has no hard edge.
-  for (let n = 0; n < 5; n++) {
-    ctx.fillStyle = css(haze, 0.08 + n * 0.05);
-    const y = mountainBase - H * 0.16 + n * u * 8;
-    for (let x = (n % 2) * u; x < W; x += u * 2) ctx.fillRect(x, y, u, u * 8);
-  }
-  drawRange(
-    [
-      { x: W * 0.46, h: H * 0.24 },
-      { x: W * 0.64, h: H * 0.33 },
-      { x: W * 0.8, h: H * 0.27 },
-      { x: W * 0.97, h: H * 0.31 },
-    ],
-    0.08,
-    37
-  );
-
-  // Snowy pines at the foot of the mountains.
-  {
-    const pine = graded(BASE.pine).map((c) => mix(c, haze, 0.25));
-    const snowTip = mix(grade(hex(BASE.snowLit[0])), haze, 0.2);
-    for (let n = 0; n < 26; n++) {
-      const x = Math.floor((W * (0.36 + (n / 26) * 0.7) + (noise(n, 5) - 0.5) * a) / u) * u;
-      const size = Math.round(5 + noise(n, 6) * 5);
-      const baseY = mountainBase + u * 2 - noise(n, 7) * u * 6;
-      for (let tier = 0; tier < size; tier++) {
-        const half = Math.ceil((tier + 2) / 2);
-        const y = Math.floor((baseY - (size - tier) * u * 2) / u) * u;
-        for (let dx = -half; dx <= half; dx++) {
-          const tip = tier % 3 === 0 && Math.abs(dx) <= half - 1;
-          ctx.fillStyle = css(tip ? snowTip : pick(pine, noise(n, tier, dx)));
-          ctx.fillRect(x + dx * u, y, u, u * 2);
-        }
-      }
-    }
-  }
-
-  // ---- the empty hill on the right ----
-  const hillTop: number[] = [];
-  {
-    const shades = graded(snowy ? BASE.snow : BASE.hill);
-    const rim = mix(shades[3], [255, 255, 255], snowy ? 0.1 : 0.18);
-    const peakX = W * (mobile ? 0.85 : 0.78);
-    for (let px = 0, c = 0; px < W; px += u, c++) {
-      const t = (px - peakX) / (W * 0.3);
-      const y = H * (mobile ? 0.9 : 0.86) - H * 0.12 * Math.exp(-t * t) - Math.sin(px * 0.004) * H * 0.012;
-      const top = Math.floor(y / (u * 2)) * u * 2;
-      hillTop[c] = top;
-      for (let py = top; py < H; py += u) {
-        const depthT = (py - top) / (H - top + 1);
-        let color = pick(shades, noise(px / u, py / u, 61));
-        if (py < top + u * 2) color = rim;
-        else color = scale(color, 1 - depthT * (noise(px / u, py / u, 62) < 0.5 ? 0.35 : 0.28));
-        ctx.fillStyle = css(color);
-        ctx.fillRect(px, py, u, u);
-      }
-    }
-  }
-
-  // ---- the isometric slab of ground on the left ----
-  const N = Math.max(5, Math.min(8, Math.floor(((mobile ? 0.96 : 0.62) * W) / (2 * a))));
-  // The character sits a little in front of the trunk, still under the crown,
-  // in the open band below the hero buttons; on wide screens the tree stands in
-  // the margin left of the page content (max 1120px wide).
-  const seatForward = 1.2; // tiles in front of the trunk
-  const crownHalf = a * 3.2;
+  // The tree and character stand here; the ground around them stays flat.
   const gutter = (W - Math.min(1120, W - 80)) / 2;
-  const treeX = mobile ? W * 0.32 : Math.max(crownHalf, gutter - a * 0.9);
-  const seatY = mobile ? H * 0.93 : Math.min(H - 6 * u, Math.max(H * 0.885, 735));
-  const treeBaseY = seatY - seatForward * a;
-  // Tree position on the slab (in tiles), toward the front corner.
-  const treeI = N - 2.25;
-  const treeJ = N - 2.25;
-  const oy = treeBaseY - (treeI + treeJ + 0.5) * (a / 2);
-  const ox = treeX;
-  const iso: Iso = { ox, oy, a, u, width: W, height: H };
-  const depth = Math.ceil((H - (oy + (N * a) / 2)) / a) + 1;
-
-  const grass = graded(snowy ? BASE.snow : BASE.grass);
-  const dirt = graded(BASE.dirt);
-  const stone = graded(BASE.stone);
-  const petal = graded(BASE.blossom);
-  const groundShader: Shader = (i, j, k, face) => {
-    if (face === "top") {
-      const ti = Math.floor(i);
-      const tj = Math.floor(j);
-      const tx = Math.floor(frac(i) * 8);
-      const ty = Math.floor(frac(j) * 8);
-      let color = pick(grass, noise(ti, tj, tx, ty, 1));
-      // Fallen petals, thicker under the tree.
-      const dist = Math.hypot(i - treeI - 0.5, j - treeJ - 0.5);
-      if (noise(ti, tj, tx, ty, 2) < 0.3 * Math.exp(-dist / 1.7)) color = pick(petal, noise(ti, tj, tx, ty, 3));
-      // A faint seam between blocks.
-      if (tx === 0 || ty === 0) color = scale(color, 0.93);
-      return color;
-    }
-    const along = face === "left" ? i : j;
-    const down = -k; // 0 at the surface
-    const layer = Math.floor(down);
-    const tx = Math.floor(frac(along) * 8);
-    const ty = Math.floor(frac(down) * 8);
-    const col = Math.floor(along);
-    const drip = noise(col, tx, face === "left" ? 4 : 5);
-    let color: RGB;
-    if (layer === 0 && (ty < 2 || (ty === 2 && drip < 0.6) || (ty === 3 && drip < 0.2))) color = pick(grass, noise(col, tx, ty, 6));
-    else if (layer >= 2) color = pick(stone, noise(col, layer, tx, ty, 7));
-    else color = pick(dirt, noise(col, layer, tx, ty, 8));
-    if (tx === 0) color = scale(color, 0.94);
-    return scale(color, (face === "left" ? 0.86 : 0.68) * Math.pow(0.94, Math.max(0, layer)));
+  const treeX = Math.round(mobile ? 4.1 * bp : Math.max(4.3 * bp, gutter - bp * 0.4));
+  const treeWorldX = worldX(treeX + bp / 2, zc);
+  // The river: from the foot of the hills to the lower right.
+  const riverX = (z: number) => {
+    const t = clamp((z - 6) / (zHills + 20 - 6));
+    const fx = (mobile ? 1.02 : 0.88) + ((mobile ? 0.72 : 0.62) - (mobile ? 1.02 : 0.88)) * t;
+    return worldX(fx * W, z) + Math.sin(z * 0.16) * 2.2;
   };
-  rasterBox(ctx, iso, 0, 0, -depth, N, N, depth, groundShader);
+  const riverHalf = 1.6;
 
-  // ---- the cherry blossom tree, built from half-size voxels ----
-  type Voxel = { I: number; J: number; K: number; kind: "bark" | "leaf" };
-  const voxels: Voxel[] = [];
-  const TI = Math.round(treeI * 2);
-  const TJ = Math.round(treeJ * 2);
-  const trunkTop = 6;
-  for (let K = 0; K <= trunkTop; K++) voxels.push({ I: TI, J: TJ, K, kind: "bark" });
-  // Branches reaching into the crown.
-  voxels.push({ I: TI + 1, J: TJ, K: 5, kind: "bark" }, { I: TI + 2, J: TJ, K: 6, kind: "bark" });
-  voxels.push({ I: TI, J: TJ + 1, K: 5, kind: "bark" }, { I: TI - 1, J: TJ + 2, K: 6, kind: "bark" });
-  voxels.push({ I: TI - 1, J: TJ - 1, K: 6, kind: "bark" });
-  const lobes = [
-    { i: TI + 0.5, j: TJ - 0.5, k: 9.5, r: 4.4, rz: 3 },
-    { i: TI + 3.2, j: TJ + 0.5, k: 8, r: 2.8, rz: 2.2 },
-    { i: TI - 1, j: TJ + 3.2, k: 8.2, r: 2.7, rz: 2.1 },
-    { i: TI - 2.5, j: TJ - 2, k: 9, r: 2.4, rz: 2 },
-  ];
-  const leafSet = new Set<string>();
-  for (const lobe of lobes) {
-    const R = Math.ceil(lobe.r);
-    const RZ = Math.ceil(lobe.rz);
-    for (let I = Math.floor(lobe.i) - R; I <= Math.ceil(lobe.i) + R; I++) {
-      for (let J = Math.floor(lobe.j) - R; J <= Math.ceil(lobe.j) + R; J++) {
-        for (let K = Math.floor(lobe.k) - RZ; K <= Math.ceil(lobe.k) + RZ; K++) {
-          const d = ((I - lobe.i) / lobe.r) ** 2 + ((J - lobe.j) / lobe.r) ** 2 + ((K - lobe.k) / lobe.rz) ** 2;
-          if (d < 1 - noise(I, J, K, 31) * 0.3 && K > trunkTop - 1) leafSet.add(`${I},${J},${K}`);
+  const heights = new Map<number, number>();
+  // Encoded: type * 1000 + (height + 100).
+  const column = (bx: number, bz: number) => {
+    const k = (bx + 50000) * 100000 + bz;
+    const hit = heights.get(k);
+    if (hit !== undefined) return hit;
+    const x = bx + 0.5;
+    const z = bz + 0.5;
+    let h = 0;
+    let type = 0;
+    const nearTree = Math.abs(x - treeWorldX) < 7 && Math.abs(z - zc) < 6;
+    if (z < zHills + 22 && Math.abs(x - riverX(z)) < riverHalf) {
+      type = WATER;
+    } else {
+      // Plains: mostly flat with the odd one-block ledge.
+      if (!nearTree) h = fbm(x * 0.06, z * 0.06, 3, 3) > 0.64 ? 1 : 0;
+      const rise = smoothstep(zHills, zHills + 55, z);
+      if (rise > 0) {
+        const lx = x / lateral;
+        let massif = 0;
+        for (const p of peaks) {
+          const dx = (lx - p.x) / p.r;
+          const dz = (z - p.z) / (p.r * 1.4);
+          const v = p.h * Math.exp(-(dx * dx + dz * dz));
+          if (v > massif) massif = v;
         }
+        const far = z > 220;
+        const detail = ridged(lx * 0.03, z * 0.03, 7, far ? 3 : 4) * 0.75 + fbm(lx * 0.08, z * 0.08, 8, far ? 1 : 2) * 0.25;
+        const hills = 7 * fbm(lx * 0.05, z * 0.05, 11, far ? 2 : 3);
+        h = Math.max(h, Math.floor(rise * (massif * (0.72 + 0.45 * detail) + hills * (0.5 + detail))));
+      }
+      // Blocky trees on the hills and the far plains.
+      if (z > 40 && z < 140 && h > 0 && h < 16 && hash2(bx >> 1, bz >> 1, 41) < 0.018) {
+        h += 4;
+        type = LEAVES;
       }
     }
-  }
-  for (const key of leafSet) {
-    const [I, J, K] = key.split(",").map(Number);
-    voxels.push({ I, J, K, kind: "leaf" });
-  }
-  voxels.sort((p, q) => p.I + p.J + p.K - (q.I + q.J + q.K) || p.K - q.K);
+    const code = type * 1000 + h + 100;
+    heights.set(k, code);
+    return code;
+  };
 
-  const bark = graded(BASE.bark);
-  const blossom = graded(BASE.blossom);
-  const blossomDeep = grade(hex(BASE.blossomDeep));
-  const snowCap = grade(hex(BASE.snowLit[0]));
-  for (const v of voxels) {
-    const exposedTop = v.kind === "leaf" && !leafSet.has(`${v.I},${v.J},${v.K + 1}`);
-    const shader: Shader = (i, j, k, face) => {
-      const tx = Math.floor(frac((face === "right" ? j : i) * 2) * 6);
-      const ty = Math.floor(frac((face === "top" ? j : k) * 2) * 6);
-      const r = noise(v.I, v.J, v.K, tx, ty, face === "top" ? 1 : face === "left" ? 2 : 3);
-      let color: RGB;
-      if (v.kind === "bark") {
-        color = pick(bark, r);
-        if (tx % 3 === 0) color = scale(color, 0.85); // vertical grain
+  // ---- ray-cast the block world, one column of screen blocks at a time ----
+  const landBuf = new Uint8ClampedArray(cols * rowsN * 4);
+  const riverRows = new Map<number, [number, number]>();
+  const snowLineAt = (bx: number, bz: number) => (snowy ? 6 : 26) + Math.floor(fbm(bx * 0.07, bz * 0.07, 5, 2) * 10);
+  const fogStart = foggy ? 25 : 150;
+  const fogMax = foggy ? 0.92 : 0.62;
+  const put = (gx: number, gy: number, c: RGB) => {
+    const i = (gy * cols + gx) * 4;
+    landBuf[i] = c[0];
+    landBuf[i + 1] = c[1];
+    landBuf[i + 2] = c[2];
+    landBuf[i + 3] = 255;
+  };
+  // One texel of a block face.
+  const texelColor = (mat: Mat, bx: number, by: number, bz: number, tu: number, tv: number, face: number): RGB => {
+    const list = tex[mat];
+    return list[Math.floor(hash4(bx * 31 + face, by, bz, tu * 16 + tv) * list.length)];
+  };
+  const texRes = (blockPx: number) => Math.max(1, Math.min(16, 2 ** Math.floor(Math.log2(Math.max(1, blockPx / u)))));
+
+  for (let gx = 0; gx < cols; gx++) {
+    const dir = (gx * u + u / 2 - W / 2) / f;
+    let ybuf = rowsN; // in screen blocks
+    let entryZ = Math.max(1, (camH * f) / (H - eyeY) - 1);
+    let bx = Math.floor(dir * entryZ);
+    let bz = Math.floor(entryZ);
+    let entryFace = 0; // 0 front (-z), 1 west (-x), 2 east (+x)
+    const stepX = dir > 0 ? 1 : -1;
+    while (entryZ < zMax && ybuf > 0) {
+      // Nothing farther away can rise above what is already drawn.
+      if (eyeY - ((hMax - camH) * f) / entryZ >= ybuf * u) break;
+      const code = column(bx, bz);
+      const type = Math.floor(code / 1000);
+      const top = (code % 1000) - 100;
+      const surface = type === WATER ? top - 0.12 : top;
+      const nextZ = bz + 1;
+      const nextX = dir === 0 ? Infinity : (dir > 0 ? bx + 1 : bx) / dir;
+      const exitZ = Math.min(nextZ, nextX);
+      const syEntry = eyeY - ((surface - camH) * f) / entryZ;
+      const syExit = eyeY - ((surface - camH) * f) / exitZ;
+      const spanTop = Math.max(0, Math.floor(Math.min(syEntry, syExit) / u));
+      if (spanTop < ybuf) {
+        const T = texRes(f / entryZ);
+        const fog = Math.pow(smoothstep(fogStart, zMax, entryZ), 0.8) * fogMax;
+        const snowLine = snowLineAt(bx, bz);
+        const fringeRows = Math.max(1, Math.round((3 * T) / 16));
+        for (let gy = spanTop; gy < ybuf; gy++) {
+          const py = gy * u + u / 2;
+          let color: RGB;
+          let shadeF: number;
+          if (py >= syEntry || surface >= camH) {
+            // A vertical face: the front of the block column, or its side.
+            const y = camH + ((eyeY - py) * entryZ) / f;
+            const by = Math.floor(y);
+            const depth = top - 1 - by; // 0 for the top block
+            const tv = Math.floor((1 - frac(y)) * T);
+            const along = entryFace === 0 ? dir * entryZ : entryZ;
+            const tu = Math.floor(frac(along) * T);
+            const fringe = tv < fringeRows || (tv === fringeRows && hash4(bx, by, bz, tu) < 0.5);
+            let mat: Mat;
+            if (type === WATER) mat = snowy ? "ice" : "water";
+            else if (type === LEAVES && depth < 4) mat = depth === 3 ? "log" : "leaves";
+            // High up, whole blocks of snow, with stone showing here and there.
+            else if (by >= snowLine && (depth < 3 || hash4(bx, by, bz, 7) < 0.72)) mat = "snow";
+            else if (depth === 0 && (top >= snowLine || snowy)) mat = fringe ? "snow" : top > 12 ? "stone" : "dirt";
+            else if (depth === 0) mat = fringe ? "grass" : "dirt";
+            else if (depth < 3 && top < 14) mat = "dirt";
+            else mat = "stone";
+            color = texelColor(mat, bx, by, bz, tu, tv, entryFace + 1);
+            shadeF = entryFace === 0 ? 0.8 : entryFace === 1 ? 0.66 : 0.9;
+            if (T >= 8 && (tv === 0 || tu === 0)) shadeF *= 0.93;
+          } else {
+            // The top face.
+            const zt = ((camH - surface) * f) / (py - eyeY);
+            const xt = dir * zt;
+            const tbx = Math.floor(xt);
+            const tbz = Math.floor(zt);
+            const T2 = texRes(f / zt);
+            const tu = Math.floor(frac(xt) * T2);
+            const tv = Math.floor(frac(zt) * T2);
+            let mat: Mat;
+            if (type === WATER) mat = snowy ? "ice" : "water";
+            else if (type === LEAVES) mat = snowy ? "snow" : "leaves";
+            else if (top >= snowLine || snowy) mat = "snow";
+            else mat = "grass";
+            color = texelColor(mat, tbx, top, tbz, tu, tv, 0);
+            if (mat === "grass") {
+              // Pink petals fallen around the cherry tree, and the odd flower.
+              const d = Math.hypot(xt - treeWorldX, (zt - zc) * 1.4);
+              if (d < 6 && hash4(tbx, tbz, tu, tv + 99) < 0.3 * (1 - d / 6)) color = tex.blossom[Math.floor(hash4(tu, tv, tbx, tbz) * 4)];
+              else if (hash4(tbx, tbz, tu + 40, tv) < 0.0006 * T2) color = tex.flowers[Math.floor(hash2(tbx, tbz, 3) * 5)];
+            }
+            shadeF = 1;
+            if (T2 >= 8 && (tu === 0 || tv === 0)) shadeF = 0.94;
+            if (type === WATER) {
+              const r = riverRows.get(gy);
+              const px = gx * u;
+              riverRows.set(gy, r ? [Math.min(r[0], px), Math.max(r[1], px + u)] : [px, px + u]);
+            }
+          }
+          put(gx, gy, mix(scale(color, shadeF), fogColor, fog));
+        }
+        ybuf = spanTop;
+      }
+      // Step into the next column of blocks.
+      entryZ = exitZ;
+      if (nextZ <= nextX) {
+        bz += 1;
+        entryFace = 0;
       } else {
-        color = r < 0.12 ? blossomDeep : pick(blossom, noise(v.I, v.J, v.K, tx, ty, 9));
-        if (face === "top" && exposedTop) {
-          color = mix(color, [255, 240, 248], 0.25);
-          if (snowy && r > 0.3) color = snowCap;
+        bx += stepX;
+        entryFace = dir > 0 ? 1 : 2;
+      }
+    }
+  }
+  const river: Landscape["river"] = [];
+  for (const [gy, [x0, x1]] of riverRows) river.push({ y: gy * u, x0, x1 });
+
+  // ---- tall grass and flowers standing on the plains ----
+  if (!snowy) {
+    const grass = tex.grass;
+    const flowers = tex.flowers;
+    const count = Math.round((W / 4) * 0.35);
+    for (let n = 0; n < count; n++) {
+      const z = 11 + Math.pow(noise(n, 1), 1.2) * (zHills - 11);
+      const sx = noise(n, 2) * W;
+      const x = worldX(sx, z);
+      const code = column(Math.floor(x), Math.floor(z));
+      if (Math.floor(code / 1000) !== 0 || (code % 1000) - 100 !== 0) continue;
+      if (Math.abs(x - treeWorldX) < 6 && Math.abs(z - zc) < 4) continue;
+      const gy = Math.floor((eyeY + (camH * f) / z) / u);
+      const gx = Math.floor(sx / u);
+      const hgt = Math.max(1, Math.round(((f / z) * 0.32) / u));
+      const isFlower = noise(n, 3) < 0.2;
+      const fog = smoothstep(fogStart, zMax, z) * fogMax;
+      for (let k = 0; k < hgt; k++) {
+        const y = gy - 1 - k;
+        if (y < 0 || y >= rowsN) continue;
+        if (isFlower && k >= hgt - Math.max(1, Math.round(hgt / 3))) {
+          const c = mix(flowers[Math.floor(noise(n, 4) * flowers.length)], fogColor, fog);
+          put(gx, y, c);
+          if (hgt > 3 && gx + 1 < cols) put(gx + 1, y, c);
+        } else {
+          put(gx, y, mix(grass[(k + n) % 5], fogColor, fog));
+          if (!isFlower && hgt > 2 && k < hgt - 1 && gx + 1 < cols && (k + n) % 2 === 0) put(gx + 1, y, grass[2]);
         }
       }
-      return scale(color, face === "top" ? 1 : face === "left" ? 0.86 : 0.7);
-    };
-    rasterBox(ctx, iso, v.I / 2, v.J / 2, v.K / 2, 0.5, 0.5, 0.5, shader);
+    }
   }
 
-  // Where the character sits: on the ground just in front of the trunk.
-  const seat = project(iso, TI / 2 + 0.25 + seatForward, TJ / 2 + 0.25 + seatForward, 0);
-  const crownCenter = project(iso, lobes[0].i / 2, lobes[0].j / 2, lobes[0].k / 2);
-
-  // Ground height for rain and snow: the slab top, else the hill.
-  const slabSurface = (x: number) => {
-    if (x < ox - N * a || x > ox + N * a) return null;
-    const front = x <= ox ? oy + (N * a) / 2 + (x - (ox - N * a)) / 2 : oy + N * a - (x - ox) / 2;
-    const backEdge = x <= ox ? oy + (N * a) / 2 - (x - (ox - N * a)) / 2 : oy + (x - ox) / 2;
-    return { front, back: backEdge };
+  // ---- the cherry tree and the character, in the foreground ----
+  const tree = renderTree(bp, dpr, grade, snowy);
+  const glow = scene.night ? 0.28 : 0.06;
+  // Character frames are drawn on first use and kept.
+  const frameCache = new Map<string, HTMLCanvasElement>();
+  const frame = (head: SitterHead, gaze: number, blink: boolean, hand: number, lid: Lid = 0) => {
+    const key = `${head}:${gaze}:${blink ? 1 : 0}:${hand}:${lid}`;
+    let canvas = frameCache.get(key);
+    if (!canvas) {
+      canvas = renderSitter(texel, dpr, blink, hand, grade, glow, head, gaze, lid);
+      frameCache.set(key, canvas);
+    }
+    return canvas;
   };
-  const hillAt = (x: number) => hillTop[Math.max(0, Math.min(hillTop.length - 1, Math.floor(x / u)))] ?? H;
-  const groundAt = (x: number) => slabSurface(x)?.front ?? hillAt(x);
-  const surfaceY = (x: number) => {
-    const slab = slabSurface(x);
-    if (slab) return slab.back + (slab.front - slab.back) * (0.35 + 0.6 * noise(x, 71));
-    return hillAt(x);
+  // Standing frames, keyed by the pose rounded to what the texel grid can show.
+  const rigCache = new Map<string, HTMLCanvasElement>();
+  const stander = (pose: RigPose, head: SitterHead, gaze: number, blink: boolean) => {
+    const q = { ...pose, hx: 0 };
+    for (const k of NUMERIC) q[k] = k === "hy" ? Math.round(q[k] * 2) / 2 : Math.round(q[k] / 3) * 3;
+    const key = `${NUMERIC.map((k) => q[k]).join(",")}:${pose.face}:${head}:${gaze}:${blink ? 1 : 0}`;
+    let canvas = rigCache.get(key);
+    if (!canvas) {
+      canvas = renderStander(texel, dpr, grade, q, head, gaze, blink);
+      rigCache.set(key, canvas);
+      if (rigCache.size > 240) rigCache.delete(rigCache.keys().next().value as string);
+    }
+    return canvas;
   };
 
+  const plainsTop = eyeY + (camH * f) / zHills;
   return {
     width,
     height,
     unit: u,
     scene,
-    back: back.canvas,
-    land: land.canvas,
+    back: toCanvas(skyBuf),
+    land: toCanvas(landBuf),
+    drawW: cols * u,
+    drawH: rowsN * u,
+    dpr,
+    fore: { canvas: tree.canvas, x: treeX + tree.minC * bp, y: seatY - tree.rows * bp, w: tree.width, h: tree.height },
     grade,
-    surfaceY,
-    groundAt,
-    sitter: { x: seat.x, y: seat.y },
-    canopy: { x: crownCenter.x, y: crownCenter.y, w: a * 4.4, h: a * 2.2 },
+    // Rain and snow land somewhere on the plains.
+    surfaceY: (x: number) => plainsTop + (H - plainsTop) * (0.1 + 0.9 * noise(x, 71)),
+    groundAt: () => seatY,
+    sitter: {
+      x: treeX + bp,
+      y: seatY - SITTER.length * texel,
+      frame,
+      stander,
+      width: SITTER[0].length * texel,
+      height: SITTER.length * texel,
+      texel,
+    },
+    canopy: { x: treeX + bp / 2, y: seatY - 6.5 * bp, w: 8 * bp, h: 3 * bp },
+    crownRight: treeX + (TREE_MIN_C + TREE[0].length) * bp,
+    // At their depth one world block is `bp` pixels across.
+    standRight: Math.min(W - bp, W / 2 + (riverX(zc) - riverHalf) * bp - bp * 0.75),
+    river,
   };
 }
 
@@ -538,74 +1084,262 @@ export function buildLandscape(width: number, height: number, dpr: number, scene
 // Animated parts, drawn every frame from the wall clock
 // ---------------------------------------------------------------------------
 
-export function drawSitter(ctx: CanvasRenderingContext2D, scape: Landscape, clock: number, calm: boolean) {
-  const { unit: u, grade, scene } = scape;
-  const cols = SITTER[0].length;
-  const x0 = Math.round((scape.sitter.x - (cols * u) / 2) / u) * u;
-  const y0 = Math.round((scape.sitter.y - SITTER.length * u) / u) * u;
+export function drawForeground(ctx: CanvasRenderingContext2D, scape: Landscape) {
+  const { fore } = scape;
+  ctx.drawImage(fore.canvas, fore.x, fore.y, fore.w, fore.h);
+}
 
-  const blink = !calm && clock % 4200 < 150;
-  const typing = calm ? 0 : Math.floor(clock / 170) % 2;
-  const logoPulse = calm ? 1 : 0.75 + 0.25 * Math.sin(clock * 0.004);
+// `head` and `gaze` let the page turn their head toward the viewer.
+export function drawSitter(
+  ctx: CanvasRenderingContext2D,
+  scape: Landscape,
+  clock: number,
+  calm: boolean,
+  head: SitterHead = "side",
+  gaze = 0
+) {
+  const { sitter } = scape;
+  const blink = !calm && clock % 4300 < 140;
+  // Every 16 seconds they stop typing for a few seconds, and they stop when
+  // they turn to look at you.
+  const pausing = calm || head !== "side" || clock % 16000 > 12500;
+  const hand = pausing ? 0 : Math.floor(clock / 180) % 2;
+  ctx.drawImage(sitter.frame(head, gaze, blink, hand), sitter.x, sitter.y, sitter.width, sitter.height);
+  // The screen flickers with scrolling code and lights their face.
+  const p = sitter.texel;
+  const tick = calm ? 0 : Math.floor(clock / 300);
+  for (let r = 12; r <= 17; r++) {
+    ctx.fillStyle = noise(r, tick) < 0.5 ? "rgba(255,255,255,0.55)" : "rgba(125,211,252,0.35)";
+    ctx.fillRect(sitter.x + 15 * p, sitter.y + r * p, p, p);
+  }
+}
 
-  // Soft shadow on the ground.
-  ctx.fillStyle = "rgba(0,0,0,0.18)";
-  ctx.fillRect(x0 - u, y0 + SITTER.length * u - u, (cols + 2) * u, u * 2);
+// Where the character can be clicked, in page pixels.
+export type CharacterBox = { x: number; y: number; w: number; h: number; headX: number; headY: number; texel: number };
 
-  for (let row = 0; row < SITTER.length; row++) {
-    const line = SITTER[row];
-    for (let col = 0; col < line.length; col++) {
-      let key = line[col];
-      if (key === " ") continue;
-      if (key === "E" && blink) key = "s";
-      let color = grade(hex(SITTER_COLORS[key]));
-      if (key === "g") color = mix(hex("#14532d"), hex("#4ade80"), logoPulse);
-      let y = y0 + row * u;
-      // Hands take turns tapping the keyboard.
-      if (row === 14 && key === "S" && ((col === 3 && typing === 0) || (col === 12 && typing === 1))) y -= u;
-      ctx.fillStyle = css(color);
-      ctx.fillRect(x0 + col * u, y, u, u);
+export function sittingBox(scape: Landscape): CharacterBox {
+  const s = scape.sitter;
+  return { x: s.x, y: s.y, w: s.width * 0.75, h: s.height, headX: s.x + 4 * s.texel, headY: s.y + 4 * s.texel, texel: s.texel };
+}
+
+// In the rain: they close the laptop, set it down by the trunk, get up and
+// walk out from under the tree to stand in the rain facing the mountains.
+// `since` is in milliseconds from when they notice the rain; Infinity shows
+// them already out there. Returns where they can be clicked, or null while
+// they are getting up and walking.
+export function drawRainStroll(
+  ctx: CanvasRenderingContext2D,
+  scape: Landscape,
+  since: number,
+  clock: number,
+  calm: boolean,
+  head: SitterHead = "side",
+  gaze = 0
+): CharacterBox | null {
+  const { sitter } = scape;
+  const p = sitter.texel;
+  const s = since / 1000;
+  const blink = !calm && clock % 4300 < 140;
+  if (s < RAIN_RISE) {
+    const lid: Lid = s < RAIN_CLOSE ? 0 : s < RAIN_SHUT ? 1 : 2;
+    ctx.drawImage(sitter.frame(head, gaze, blink, 0, lid), sitter.x, sitter.y, sitter.width, sitter.height);
+    if (lid === 0) {
+      for (let r = 12; r <= 17; r++) {
+        ctx.fillStyle = noise(r, Math.floor(clock / 300)) < 0.5 ? "rgba(255,255,255,0.55)" : "rgba(125,211,252,0.35)";
+        ctx.fillRect(sitter.x + 15 * p, sitter.y + r * p, p, p);
+      }
+    }
+    return sittingBox(scape);
+  }
+  const ground = scape.groundAt(0);
+  // The shut laptop, left on the grass at the foot of the trunk.
+  const deck = scape.grade(hex(SITTER_COLORS.L));
+  const edge = scape.grade(hex(SITTER_COLORS.l));
+  ctx.fillStyle = css(deck);
+  ctx.fillRect(sitter.x + 1 * p, ground - 2 * p, 8 * p, p);
+  ctx.fillStyle = css(edge);
+  ctx.fillRect(sitter.x + 1 * p, ground - p, 8 * p, p);
+  ctx.fillRect(sitter.x + 9 * p, ground - 2 * p, p, 2 * p);
+
+  const walk = walkLength(scape);
+  const pose = rainPose(Number.isFinite(s) ? s : 1e6, walk);
+  const hx = Math.round(pose.hx);
+  const canvas = sitter.stander(pose, head, gaze, blink && pose.face === "side");
+  const left = sitter.x + (4 - RIG_ORIGIN + hx) * p;
+  ctx.drawImage(canvas, left, ground - RIG_ROWS * p, RIG_COLS * p, RIG_ROWS * p);
+
+  const arrived = hx >= Math.round(STAND.hx + walk);
+  if (!arrived) return null;
+  const centre = sitter.x + (4 + hx) * p;
+  // Rain bouncing off their head.
+  if (!calm) {
+    for (let k = 0; k < 3; k++) {
+      const slot = Math.floor(clock / 420 + k * 0.33);
+      const phase = (clock / 420 + k * 0.33) % 1;
+      if (noise(k, slot, 9) > 0.55) continue;
+      const x = centre + Math.round((noise(k, slot, 3) - 0.5) * 8) * p + Math.round(phase * 2 * (k - 1)) * p;
+      const y = ground - (33 + phase * 2) * p;
+      ctx.fillStyle = `rgba(224, 242, 254, ${0.85 * (1 - phase)})`;
+      ctx.fillRect(x, y, Math.max(2, p / 2), Math.max(2, p / 2));
     }
   }
-
-  // Screen light on the face, stronger at night.
-  const glow = (scene.night ? 0.24 : 0.08) * (calm ? 1 : 0.85 + 0.15 * Math.sin(clock * 0.006));
-  ctx.fillStyle = `rgba(125, 211, 252, ${glow})`;
-  ctx.fillRect(x0 + 4 * u, y0 + 2 * u, 8 * u, 6 * u);
+  return { x: centre - 4 * p, y: ground - 32 * p, w: 9 * p, h: 32 * p, headX: centre, headY: ground - 28 * p, texel: p };
 }
 
 export function drawAmbientLife(ctx: CanvasRenderingContext2D, scape: Landscape, clock: number, calm: boolean) {
   if (calm) return;
-  const { unit: u, scene, canopy } = scape;
+  const { unit: u, scene, canopy, width: W, height: H } = scape;
   const t = clock * 0.001;
 
-  // Cherry petals drifting down from the crown, each on its own loop.
-  const petals = scene.weather === "rain" ? 4 : scene.weather === "snow" ? 3 : 12;
-  const petalColors = BASE.blossom.map((c) => scape.grade(hex(c)));
+  // Glints on the river.
+  if (scene.weather !== "snow" && scape.river.length) {
+    for (let k = 0; k < 14; k++) {
+      const slot = Math.floor(clock / 900 + k * 0.37);
+      const row = scape.river[Math.floor(noise(k, slot, 1) * scape.river.length)];
+      const x = row.x0 + noise(k, slot, 2) * (row.x1 - row.x0);
+      const phase = (clock / 900 + k * 0.37) % 1;
+      ctx.fillStyle = `rgba(255,255,255,${Math.sin(phase * Math.PI) * (scene.night ? 0.3 : 0.6)})`;
+      ctx.fillRect(Math.round(x / u) * u, row.y, u * 2, u);
+    }
+  }
+
+  // A small flock crossing the sky now and then.
+  if (!scene.night && (scene.weather === "clear" || scene.weather === "cloudy")) {
+    const period = 46000;
+    const p = (clock % period) / 26000;
+    if (p <= 1) {
+      const lap = Math.floor(clock / period);
+      const baseY = H * (0.16 + noise(lap, 1) * 0.12);
+      for (let b = 0; b < 4; b++) {
+        const x = -60 + p * (W + 120) - b * 28;
+        const y = baseY + (b % 2 === 0 ? b : -b) * 8;
+        const up = Math.floor(clock / 220 + b) % 2 === 0;
+        ctx.fillStyle = "rgba(30,38,52,0.75)";
+        const pts = up ? [[0, 0], [1, 1], [2, 1], [3, 0]] : [[0, 1], [1, 1], [2, 1], [3, 1]];
+        for (const [dx, dy] of pts) ctx.fillRect(Math.round(x / 4) * 4 + dx * 4, Math.round(y / 4) * 4 + dy * 4, 4, 4);
+      }
+    }
+  }
+
+  // Square cherry petals drifting down from the crown.
+  const petals = scene.weather === "rain" ? 5 : scene.weather === "snow" ? 3 : 16;
+  const petalColors = BLOCKS.blossom.map((c) => scape.grade(hex(c)));
+  const floorY = scape.groundAt(0);
+  const size = scape.sitter.texel;
   for (let k = 0; k < petals; k++) {
-    const period = 8000 + noise(k, 1) * 6000;
+    const period = 9000 + noise(k, 1) * 7000;
     const p = ((clock + noise(k, 2) * period) % period) / period;
-    const startX = canopy.x + (noise(k, 3) - 0.5) * canopy.w * 1.6;
-    const startY = canopy.y + (noise(k, 4) - 0.2) * canopy.h;
-    const x = startX + p * canopy.w * 0.9 + Math.sin(p * 9 + k) * u * 6;
-    const floor = scape.groundAt(x) - u * 2;
-    const y = startY + p * Math.max(0, floor - startY);
-    const alpha = p > 0.88 ? (1 - p) / 0.12 : 1;
-    ctx.fillStyle = css(petalColors[k % petalColors.length], alpha);
-    const flip = Math.floor(clock / 260 + k) % 2 === 0;
-    ctx.fillRect(Math.round(x / u) * u, Math.round(y / u) * u, flip ? u * 2 : u, flip ? u : u * 2);
+    const startX = canopy.x + (noise(k, 3) - 0.5) * canopy.w;
+    const startY = canopy.y + noise(k, 4) * canopy.h;
+    const x = startX + p * canopy.w * 1.2 + Math.sin(p * 9 + k) * 20;
+    const landY = floorY - 8 + noise(k, 5) * 32;
+    const y = startY + p * Math.max(0, landY - startY);
+    ctx.fillStyle = css(petalColors[k % petalColors.length], p > 0.9 ? (1 - p) / 0.1 : 1);
+    ctx.fillRect(Math.round(x / size) * size, Math.round(y / size) * size, size, size);
   }
 
   if (scene.night && (scene.weather === "clear" || scene.weather === "cloudy")) {
-    // Fireflies around the tree.
-    for (let k = 0; k < 8; k++) {
-      const x = canopy.x + Math.sin(t * (0.21 + k * 0.03) + k * 1.9) * canopy.w * 0.9;
-      const y = scape.sitter.y - canopy.h * 0.6 + Math.sin(t * (0.33 + k * 0.05) + k * 2.7) * canopy.h * 0.5;
+    // Fireflies over the plains around the tree.
+    for (let k = 0; k < 10; k++) {
+      const x = canopy.x + Math.sin(t * (0.21 + k * 0.03) + k * 1.9) * canopy.w * 0.8;
+      const y = floorY - canopy.h * 0.5 + Math.sin(t * (0.33 + k * 0.05) + k * 2.7) * canopy.h * 0.4;
       const pulse = 0.5 + 0.5 * Math.sin(t * (1.3 + k * 0.2) + k);
       ctx.fillStyle = `rgba(217, 249, 157, ${0.25 + pulse * 0.65})`;
-      ctx.fillRect(Math.round(x), Math.round(y), u, u);
-      ctx.fillStyle = `rgba(217, 249, 157, ${pulse * 0.18})`;
-      ctx.fillRect(Math.round(x) - u, Math.round(y) - u, u * 3, u * 3);
+      ctx.fillRect(Math.round(x / 4) * 4, Math.round(y / 4) * 4, 4, 4);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Clouds: flat block slabs with a bright top and a shaded underside
+// ---------------------------------------------------------------------------
+
+export type CloudPalette = "day" | "storm" | "night" | "snow";
+const CLOUD_TONES: Record<CloudPalette, string[]> = {
+  day: ["#c9d4e2", "#e9eff6", "#ffffff"],
+  storm: ["#2c3542", "#3e4857", "#55606f"],
+  night: ["#1b2539", "#2a3852", "#3b4c6b"],
+  snow: ["#bfcad8", "#dfe6ef", "#f6f8fb"],
+};
+type CloudBlock = { gridX: number; gridY: number; gridW: number; gridH: number };
+export type CloudSprite = { canvas: HTMLCanvasElement; pad: number; w: number; h: number };
+const cloudCache = new Map<string, CloudSprite>();
+
+export function cloudSprite(
+  cloud: { shapeIdx: number; cellW: number; cellH: number; blocks: CloudBlock[] },
+  palette: CloudPalette,
+  u: number,
+  dpr: number
+): CloudSprite {
+  const key = `${cloud.shapeIdx}:${cloud.cellW}:${cloud.cellH}:${palette}:${u}:${dpr}`;
+  const cached = cloudCache.get(key);
+  if (cached) return cached;
+  // Snap every block of the shape to whole screen blocks.
+  const cw = Math.max(1, Math.round(cloud.cellW / u));
+  const ch = Math.max(1, Math.round(cloud.cellH / u));
+  let cols = 0;
+  let rows = 0;
+  for (const b of cloud.blocks) {
+    cols = Math.max(cols, (b.gridX + b.gridW) * cw);
+    rows = Math.max(rows, (b.gridY + b.gridH) * ch);
+  }
+  rows += 1; // the underside
+  const grid = new Uint8Array(cols * rows);
+  for (const b of cloud.blocks) {
+    for (let y = b.gridY * ch; y < (b.gridY + b.gridH) * ch; y++) {
+      for (let x = b.gridX * cw; x < (b.gridX + b.gridW) * cw; x++) grid[y * cols + x] = 1;
+    }
+  }
+  const tones = CLOUD_TONES[palette].map(hex);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil(cols * u * dpr));
+  canvas.height = Math.max(1, Math.ceil(rows * u * dpr));
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const filled = grid[y * cols + x] === 1;
+      const above = y > 0 && grid[(y - 1) * cols + x] === 1;
+      if (!filled && !above) continue;
+      // Bright top edge, white body, and one row of shaded underside.
+      const color = !filled ? tones[0] : !above ? tones[2] : tones[1];
+      ctx.fillStyle = css(color);
+      ctx.fillRect(x * u, y * u, u, u);
+    }
+  }
+  const sprite = { canvas, pad: 0, w: cols * u, h: rows * u };
+  cloudCache.set(key, sprite);
+  if (cloudCache.size > 80) cloudCache.delete(cloudCache.keys().next().value as string);
+  return sprite;
+}
+
+// ---------------------------------------------------------------------------
+// Mist: a soft, dithered band that tiles sideways and drifts with the clock
+// ---------------------------------------------------------------------------
+
+const mistCache = new Map<string, CloudSprite>();
+export function mistBand(width: number, bandHeight: number, u: number, dpr: number, color: string): CloudSprite {
+  const key = `${width}:${bandHeight}:${u}:${dpr}:${color}`;
+  const cached = mistCache.get(key);
+  if (cached) return cached;
+  const cols = Math.ceil(width / u / 64) * 64;
+  const rows = Math.max(4, Math.round(bandHeight / u));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(cols * u * dpr);
+  canvas.height = Math.ceil(rows * u * dpr);
+  const ctx = canvas.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = color;
+  for (let gy = 0; gy < rows; gy++) {
+    for (let gx = 0; gx < cols; gx++) {
+      // Wraps seamlessly: the pattern repeats every `cols` cells.
+      const a = (gx / cols) * Math.PI * 2;
+      const wobble = 0.5 + 0.25 * Math.sin(a * 3 + 1) + 0.15 * Math.sin(a * 7 + 2) + 0.1 * Math.sin(a * 13);
+      const density = Math.sin((gy / rows) * Math.PI) * wobble;
+      if (density > bayer(gx, gy) * 1.05) ctx.fillRect(gx * u, gy * u, u, u);
+    }
+  }
+  const sprite = { canvas, pad: 0, w: cols * u, h: rows * u };
+  mistCache.set(key, sprite);
+  return sprite;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Github, Linkedin, Mail } from "lucide-react";
 import { useWeather } from "@/components/weather-provider";
 import { resolveWeatherState } from "@/lib/weather-state";
 import {
@@ -10,7 +11,35 @@ import {
   seededRandom,
   type MinecraftCloud,
 } from "@/lib/weather-clouds";
-import { buildLandscape, drawAmbientLife, drawSitter, type Landscape, type Scene } from "@/lib/pixel-landscape";
+import { buildLandscape, cloudSprite, drawAmbientLife, drawForeground, drawRainStroll, drawSitter, mistBand, sittingBox, type CharacterBox, type Landscape, type Scene, type SitterHead } from "@/lib/pixel-landscape";
+import { SOCIAL_LINKS, type SocialLink } from "@/lib/social";
+
+// Where the character sits on screen, so clicks on them can be caught.
+type CharBox = CharacterBox;
+// When this visit's rain sequence started, so moving between pages or
+// reloading carries on from where it was instead of playing it again.
+const RAIN_KEY = "me-rain-stroll";
+
+const SOCIAL_ICONS: Record<SocialLink["id"], React.ReactNode> = {
+  linkedin: <Linkedin size={18} />,
+  github: <Github size={18} />,
+  x: <span className="character-option-x">𝕏</span>,
+  mail: <Mail size={18} />,
+};
+
+// True when the point is on page content that should keep its own clicks:
+// anything interactive, or a panel with a solid background over the scene.
+function coveredByContent(target: Element | null) {
+  if (!target) return false;
+  if (target.closest("a, button, input, select, textarea, label, summary, [role=button], [tabindex]")) return true;
+  for (let el: Element | null = target; el && el !== document.body; el = el.parentElement) {
+    if (el.classList.contains("site-shell")) break;
+    const bg = getComputedStyle(el).backgroundColor;
+    const alpha = bg.startsWith("rgba") ? Number(bg.slice(bg.lastIndexOf(",") + 1, -1)) : bg === "transparent" ? 0 : 1;
+    if (alpha > 0.4) return true;
+  }
+  return false;
+}
 
 type Raindrop = {
   x: number;
@@ -77,9 +106,63 @@ function createStars(w: number, h: number, count: number): Star[] {
 export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectId: string) => void } = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const { weather, mode, minimal } = useWeather();
+  const { weather, mode, minimal, loading } = useWeather();
+  // Build the scene once the real weather is known (or failed to load), not
+  // for the placeholder first.
+  const sceneReady = !loading || weather !== null || mode !== "auto";
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isDialogueOpen, setIsDialogueOpen] = useState(false);
+  const [charBox, setCharBox] = useState<CharBox | null>(null);
+  const [charOpen, setCharOpen] = useState(false);
+  const [charHover, setCharHover] = useState(false);
+  // When the menu opened or closed, so the canvas can turn their head.
+  const charPose = useRef({ open: false, at: -Infinity });
+  const charMenuRef = useRef<HTMLElement>(null);
+  const charButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    charPose.current = { open: charOpen, at: performance.timeOrigin + performance.now() };
+    if (!charOpen) return;
+    const first = window.setTimeout(() => charMenuRef.current?.querySelector("a")?.focus({ preventScroll: true }), 320);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setCharOpen(false);
+        charButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(first);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [charOpen]);
+
+  // Clicking the character (where no page content sits on top) opens the menu.
+  useEffect(() => {
+    if (!charBox) return;
+    const inside = (x: number, y: number) =>
+      x >= charBox.x && x <= charBox.x + charBox.w && y >= charBox.y && y <= charBox.y + charBox.h;
+    const onClick = (event: MouseEvent) => {
+      if (charOpen || !inside(event.clientX, event.clientY)) return;
+      if (coveredByContent(event.target as Element)) return;
+      setCharOpen(true);
+    };
+    let hovering = false;
+    const onMove = (event: MouseEvent) => {
+      const over = inside(event.clientX, event.clientY) && !coveredByContent(event.target as Element);
+      if (over === hovering) return;
+      hovering = over;
+      document.documentElement.classList.toggle("is-over-character", over);
+      setCharHover(over);
+    };
+    document.addEventListener("click", onClick);
+    document.addEventListener("mousemove", onMove, { passive: true });
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("mousemove", onMove);
+      document.documentElement.classList.remove("is-over-character");
+    };
+  }, [charBox, charOpen]);
 
   // Esc closes the sun/moon profile card.
   useEffect(() => {
@@ -135,9 +218,35 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false; // strictly crisp pixel art
-      if (!scape || scape.width !== width || scape.height !== height || canvas.width !== scape.back.width) {
+      if (sceneReady && (!scape || scape.width !== width || scape.height !== height || scape.dpr !== dpr)) {
         scape = buildLandscape(width, height, dpr, scene);
       }
+    };
+
+    // In the rain the character gets up and walks out into it, once a visit,
+    // a few seconds after the page (and its intro) has loaded.
+    let rainStart: number | null = null;
+    if (sceneReady) {
+      if (isRain) {
+        rainStart = Number(sessionStorage.getItem(RAIN_KEY)) || null;
+        if (!rainStart) {
+          rainStart = performance.timeOrigin + performance.now() + 4000;
+          sessionStorage.setItem(RAIN_KEY, String(rainStart));
+        }
+      } else {
+        sessionStorage.removeItem(RAIN_KEY);
+      }
+    }
+    // The click target follows the character; it is hidden while they walk.
+    let boxKey = "";
+    const placeBox = (box: CharBox | null) => {
+      const key = box ? `${box.x},${box.y},${box.h}` : "none";
+      if (key === boxKey) return;
+      boxKey = key;
+      queueMicrotask(() => {
+        setCharBox(box);
+        if (!box) setCharOpen(false);
+      });
     };
 
     const visibility = () => {
@@ -181,130 +290,42 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
     // 1. RADIANT 16-BIT PIXEL SUN ENGINE
     // =========================================================================
     const drawPixelSun = (scx: number, scy: number, t: number, isCalm: boolean, overcast: boolean) => {
-      const isMobile = width < 340;
-      const ps = isMobile ? 3 : 4;
-      const radiusBlocks = 11;
-
-      // Soft Ambient Stepped Solar Halo
-      const haloAlpha = overcast ? 0.07 : 0.14;
-      for (let gy = -radiusBlocks - 8; gy <= radiusBlocks + 8; gy += 2) {
-        for (let gx = -radiusBlocks - 8; gx <= radiusBlocks + 8; gx += 2) {
-          const distSq = gx * gx + gy * gy;
-          if (distSq > radiusBlocks * radiusBlocks && distSq <= (radiusBlocks + 8) * (radiusBlocks + 8)) {
-            const glowDist = Math.sqrt(distSq);
-            const norm = 1 - (glowDist - radiusBlocks) / 8;
-            ctx.fillStyle = `rgba(251, 191, 36, ${Math.max(0, norm * haloAlpha)})`;
-            ctx.fillRect(scx + gx * ps, scy + gy * ps, ps * 2, ps * 2);
-          }
-        }
+      // A square block sun with a soft square glow.
+      const u = 4; // the sun and moon keep their chunky block size
+      const half = u * (width < 768 ? 7 : 9);
+      const pulse = isCalm ? 0 : Math.sin(t * 0.0015) * 0.5 + 0.5;
+      const rings = overcast ? 2 : 4;
+      for (let ring = rings; ring >= 1; ring--) {
+        const r = half + ring * u * 3;
+        ctx.fillStyle = `rgba(255, 236, 160, ${(overcast ? 0.05 : 0.07 + pulse * 0.03) * (rings + 1 - ring) / rings})`;
+        ctx.fillRect(scx - r, scy - r, r * 2, r * 2);
       }
-
-      // Concentric Expanding Coronal Shockwaves
-      if (!isCalm && !overcast) {
-        for (let ring = 0; ring < 3; ring++) {
-          const phase = ((t * 0.0006 + ring * 0.33) % 1);
-          const r = Math.round(13 + phase * 22);
-          const alpha = (1 - phase) * 0.35;
-          ctx.fillStyle = `rgba(251, 191, 36, ${alpha})`;
-          for (let i = -r; i <= r; i++) {
-            const j = r - Math.abs(i);
-            ctx.fillRect(scx + i * ps, scy + j * ps, ps, ps);
-            ctx.fillRect(scx + i * ps, scy - j * ps, ps, ps);
-          }
-        }
-
-        // Radiating 8-Bit Solar Rays
-        for (let ray = 0; ray < 8; ray++) {
-          const rayAngle = (ray * Math.PI) / 4;
-          const rayPulse = Math.sin(t * 0.004 + ray * 0.8);
-          const rayLenBlocks = Math.round(16 + rayPulse * 6);
-          for (let step = 12; step <= rayLenBlocks; step++) {
-            const rx = scx + Math.round(Math.cos(rayAngle) * step * ps);
-            const ry = scy + Math.round(Math.sin(rayAngle) * step * ps);
-            const rayAlpha = Math.max(0.1, 1 - (step - 12) / (rayLenBlocks - 11));
-            ctx.fillStyle = step % 2 === 0 ? `rgba(254, 240, 138, ${rayAlpha})` : `rgba(245, 158, 11, ${rayAlpha * 0.8})`;
-            ctx.fillRect(rx, ry, ps, ps);
-            if (step < rayLenBlocks - 2) {
-              ctx.fillRect(rx + (step % 2 === 0 ? 1 : -1) * ps, ry, ps, ps);
-            }
-          }
-        }
-      }
-
-      // Stepped Pixel Sun Core Disc
-      for (let gy = -radiusBlocks; gy <= radiusBlocks; gy++) {
-        for (let gx = -radiusBlocks; gx <= radiusBlocks; gx++) {
-          const distSq = gx * gx + gy * gy;
-          if (distSq <= radiusBlocks * radiusBlocks) {
-            const px = scx + gx * ps;
-            const py = scy + gy * ps;
-
-            if (overcast) {
-              if (distSq <= 12) ctx.fillStyle = "#fef9c3";
-              else if (distSq <= 32) ctx.fillStyle = "#fef08a";
-              else if (distSq <= 65) ctx.fillStyle = "#facc15";
-              else if (distSq <= 95) ctx.fillStyle = "#eab308";
-              else ctx.fillStyle = "#ca8a04";
-            } else {
-              if (distSq <= 12) ctx.fillStyle = "#ffffff";
-              else if (distSq <= 32) ctx.fillStyle = "#fef08a";
-              else if (distSq <= 65) ctx.fillStyle = "#facc15";
-              else if (distSq <= 95) ctx.fillStyle = "#f59e0b";
-              else ctx.fillStyle = "#d97706";
-            }
-            ctx.fillRect(px, py, ps, ps);
-          }
-        }
-      }
+      const tones = overcast ? ["#f3df8a", "#f8eaa8", "#fdf6d4"] : ["#ffd84a", "#ffe98a", "#fffbe6"];
+      ctx.fillStyle = tones[0];
+      ctx.fillRect(scx - half, scy - half, half * 2, half * 2);
+      ctx.fillStyle = tones[1];
+      ctx.fillRect(scx - half + u * 2, scy - half + u * 2, half * 2 - u * 4, half * 2 - u * 4);
+      ctx.fillStyle = tones[2];
+      ctx.fillRect(scx - half + u * 4, scy - half + u * 4, half * 2 - u * 8, half * 2 - u * 8);
     };
 
-    // =========================================================================
-    // 2. RADIANT 16-BIT PIXEL MOON ENGINE
-    // =========================================================================
     const drawPixelMoon = (mcx: number, mcy: number) => {
-      const isMobile = width < 340;
-      const ps = isMobile ? 3 : 4;
-      const radiusBlocks = 9;
-
-      // Subtle pixel aura
-      ctx.fillStyle = "rgba(186, 212, 196, 0.16)";
-      for (let gy = -radiusBlocks - 3; gy <= radiusBlocks + 3; gy++) {
-        for (let gx = -radiusBlocks - 3; gx <= radiusBlocks + 3; gx++) {
-          if (gx * gx + gy * gy <= (radiusBlocks + 3) ** 2) {
-            ctx.fillRect(mcx + gx * ps, mcy + gy * ps, ps, ps);
-          }
-        }
-      }
-
-      // Lunar Disc with Stepped Craters
-      for (let gy = -radiusBlocks; gy <= radiusBlocks; gy++) {
-        for (let gx = -radiusBlocks; gx <= radiusBlocks; gx++) {
-          const distSq = gx * gx + gy * gy;
-          if (distSq <= radiusBlocks * radiusBlocks) {
-            const px = mcx + gx * ps;
-            const py = mcy + gy * ps;
-
-            const isCrater1 = (gx === -2 || gx === -3) && (gy === -1 || gy === -2);
-            const isCrater2 = (gx === 1 || gx === 2) && (gy === 2 || gy === 3);
-            const isCrater3 = gx === -1 && gy === 3;
-
-            if (isCrater1 || isCrater2 || isCrater3) {
-              ctx.fillStyle = "#64748b"; // Dark crater
-            } else if (distSq > radiusBlocks * radiusBlocks - 16) {
-              ctx.fillStyle = "#94a3b8"; // Shaded rim
-            } else if (gx < 0 && gy < 0) {
-              ctx.fillStyle = "#ffffff"; // Specular highlight
-            } else {
-              ctx.fillStyle = "#e2e8f0"; // Pale silver body
-            }
-            ctx.fillRect(px, py, ps, ps);
-          }
-        }
-      }
+      // A square block moon with crater blocks.
+      const u = 4; // the sun and moon keep their chunky block size
+      const half = u * (width < 768 ? 6 : 7);
+      ctx.fillStyle = "rgba(186, 212, 240, 0.08)";
+      ctx.fillRect(mcx - half - u * 4, mcy - half - u * 4, (half + u * 4) * 2, (half + u * 4) * 2);
+      ctx.fillStyle = "#e6ebf2";
+      ctx.fillRect(mcx - half, mcy - half, half * 2, half * 2);
+      ctx.fillStyle = "#c3cbd8";
+      const craters = [[-4, -3, 3], [1, -5, 2], [2, 1, 3], [-3, 3, 2], [4, -1, 1]];
+      for (const [cx, cy, s] of craters) ctx.fillRect(mcx + cx * u, mcy + cy * u, s * u, s * u);
+      ctx.fillStyle = "#f7f9fc";
+      ctx.fillRect(mcx - half, mcy - half, half * 2, u);
     };
 
     // =========================================================================
-    // 3. MINECRAFT VOXEL CLOUD ENGINE (Authentic 3D Block Slabs)
+    // 3. CLOUDS
     // =========================================================================
     const drawMinecraftClouds = (
       cloudsList: MinecraftCloud[],
@@ -317,62 +338,13 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       ctx.save();
       ctx.globalAlpha = opacityMultiplier;
 
-      // Minecraft 3D voxel color palettes
-      let topColor = "#ffffff";
-      let bodyColor = "#e2e8f0";
-      let shadowColor = "#64748b";
-      let seamColor = "rgba(148, 163, 184, 0.4)";
-
-      if (palette === "storm") {
-        topColor = "#64748b";
-        bodyColor = "#334155";
-        shadowColor = "#0f172a";
-        seamColor = "rgba(15, 23, 42, 0.6)";
-      } else if (palette === "night") {
-        topColor = "rgba(186, 230, 253, 0.85)";
-        bodyColor = "rgba(30, 41, 59, 0.88)";
-        shadowColor = "rgba(15, 23, 42, 0.95)";
-        seamColor = "rgba(51, 65, 85, 0.5)";
-      } else if (palette === "snow") {
-        topColor = "#f8fafc";
-        bodyColor = "#cbd5e1";
-        shadowColor = "#94a3b8";
-        seamColor = "rgba(100, 116, 139, 0.4)";
-      }
-
+      // Puffy pixel clouds, pre-rendered per shape and reused every frame.
+      const unit = scape?.unit ?? 4;
       for (const c of cloudsList) {
-        const cx = Math.round(c.x);
-        const cy = Math.round(c.y);
-
-        for (const b of c.blocks) {
-          const bx = Math.round(cx + b.gridX * c.cellW);
-          const by = Math.round(cy + b.gridY * c.cellH);
-          const bw = Math.round(b.gridW * c.cellW);
-          const bh = Math.round(b.gridH * c.cellH);
-
-          // 1. Bottom shadow face (underside of Minecraft voxel slab)
-          ctx.fillStyle = shadowColor;
-          ctx.fillRect(bx, by, bw, bh);
-
-          // 2. Front vertical face (body thickness of the block)
-          if (bh > 4) {
-            ctx.fillStyle = bodyColor;
-            ctx.fillRect(bx, by, bw, bh - 4);
-          }
-
-          // 3. Top face highlight (sunlit upper plane of Minecraft block)
-          ctx.fillStyle = topColor;
-          ctx.fillRect(bx, by, bw, 3);
-
-          // 4. Subtle inner voxel grid lines (block unit seams)
-          ctx.fillStyle = seamColor;
-          for (let gx = 1; gx < b.gridW; gx++) {
-            ctx.fillRect(bx + gx * c.cellW, by + 3, 1, bh - 7);
-          }
-          for (let gy = 1; gy < b.gridH; gy++) {
-            ctx.fillRect(bx, by + gy * c.cellH, bw, 1);
-          }
-        }
+        const sprite = cloudSprite(c, palette, unit, dpr);
+        const x = Math.round((c.x - sprite.pad) / unit) * unit;
+        const y = Math.round((c.y - sprite.pad) / unit) * unit;
+        ctx.drawImage(sprite.canvas, x, y, sprite.w, sprite.h);
       }
 
       ctx.restore();
@@ -413,7 +385,7 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       }
 
       ctx.clearRect(0, 0, width, height);
-      if (scape) ctx.drawImage(scape.back, 0, 0, width, height);
+      if (scape) ctx.drawImage(scape.back, 0, 0, scape.drawW, scape.drawH);
       const calm = reducedMotion || minimal;
       const isMobile = width < 768;
 
@@ -463,7 +435,12 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         drawPixelMoon(celestialX, celestialY);
       } else {
         // Draw Sun (full radiance in sunny; soft diffuse disc in cloudy/rain/fog)
-        drawPixelSun(celestialX, celestialY, clock, calm, isCloudy || isRain || isFog || isSnow);
+        // Behind cloud, rain, snow or mist the sun is only a pale disc.
+        const overcast = isCloudy || isRain || isFog || isSnow;
+        ctx.save();
+        if (overcast) ctx.globalAlpha = isRain ? 0.35 : 0.55;
+        drawPixelSun(celestialX, celestialY, clock, calm, overcast);
+        ctx.restore();
       }
 
       // -----------------------------------------------------------------------
@@ -490,8 +467,26 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       // LAYER 2b: BLOCK LANDSCAPE (mountains, hills, the hill, tree and character)
       // -----------------------------------------------------------------------
       if (scape) {
-        ctx.drawImage(scape.land, 0, 0, width, height);
-        drawSitter(ctx, scape, clock, calm);
+        ctx.drawImage(scape.land, 0, 0, scape.drawW, scape.drawH);
+        drawForeground(ctx, scape);
+        // Clicked: turn the head toward the viewer, then glance around.
+        const pose = charPose.current;
+        const since = clock - pose.at;
+        let head: SitterHead = "side";
+        let gaze = 0;
+        if (pose.open) {
+          head = since < 140 ? "three" : "front";
+          if (since > 900 && !calm) gaze = [-1, 0, 1, 0][Math.floor((since - 900) / 650) % 4];
+        } else if (since < 140) {
+          head = "three";
+        }
+        if (rainStart !== null && (calm || clock >= rainStart)) {
+          const since = calm ? Infinity : clock - rainStart;
+          placeBox(drawRainStroll(ctx, scape, since, clock, calm, head, gaze));
+        } else {
+          drawSitter(ctx, scape, clock, calm, head, gaze);
+          placeBox(sittingBox(scape));
+        }
         drawAmbientLife(ctx, scape, clock, calm);
       }
 
@@ -594,19 +589,21 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       // -----------------------------------------------------------------------
       if (isFog && !calm) {
         mistOffset = (clock / 1000) * 12;
+        const unit = scape?.unit ?? 4;
         const bands = [
-          { y: height * 0.22, h: 36, speed: 1.0, alpha: 0.12 },
-          { y: height * 0.44, h: 48, speed: 0.7, alpha: 0.10 },
-          { y: height * 0.66, h: 54, speed: 1.2, alpha: 0.14 },
-          { y: height * 0.88, h: 40, speed: 0.9, alpha: 0.15 },
+          { y: height * 0.36, h: height * 0.1, speed: 0.6, alpha: 0.32 },
+          { y: height * 0.58, h: height * 0.12, speed: 1.0, alpha: 0.4 },
+          { y: height * 0.72, h: height * 0.1, speed: 1.4, alpha: 0.5 },
         ];
         for (const b of bands) {
-          const shift = (mistOffset * b.speed) % (width + 240);
-          ctx.fillStyle = `rgba(203, 213, 225, ${b.alpha})`;
-          for (let x = -240 + shift; x < width + 120; x += 70) {
-            const wave = Math.sin((x + mistOffset) * 0.006) * 6;
-            ctx.fillRect(Math.round(x), Math.round(b.y + wave), 60, b.h);
+          const band = mistBand(width, b.h, unit, dpr, "rgb(203, 213, 225)");
+          const shift = Math.round(((mistOffset * b.speed) % band.w) / unit) * unit;
+          ctx.save();
+          ctx.globalAlpha = b.alpha;
+          for (let x = shift - band.w; x < width; x += band.w) {
+            ctx.drawImage(band.canvas, x, Math.round(b.y / unit) * unit, band.w, band.h);
           }
+          ctx.restore();
         }
       }
     };
@@ -620,9 +617,11 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [minimal, reducedMotion, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny, active.windSpeed, cloudCover]);
+  }, [sceneReady, minimal, reducedMotion, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny, active.windSpeed, cloudCover]);
 
+  const radius = charBox ? Math.max(100, charBox.texel * 24) : 0;
   return (
+    <>
     <div
       ref={wrapRef}
       aria-hidden="false"
@@ -721,5 +720,72 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
         )}
       </div>
     </div>
+
+    {charBox && (
+      <>
+        {/* Keyboard access; mouse clicks are caught by the page listener. */}
+        <button
+          ref={charButtonRef}
+          type="button"
+          className="character-hotspot"
+          style={{ left: charBox.x, top: charBox.y, width: charBox.w, height: charBox.h }}
+          aria-label="Say hi to Piyush and see where to find him"
+          aria-expanded={charOpen}
+          onClick={() => setCharOpen((open) => !open)}
+        />
+        {charHover && !charOpen && (
+          <span className="character-bubble" style={{ left: charBox.headX, top: charBox.y - 10 }} aria-hidden="true">
+            SAY HI
+          </span>
+        )}
+        {charOpen && (
+          <>
+            <div
+              className="character-scrim"
+              onClick={() => setCharOpen(false)}
+              aria-hidden="true"
+              // Dim the page but keep a spotlight on him.
+              style={{
+                background: `radial-gradient(circle at ${charBox.headX}px ${charBox.headY + charBox.h * 0.25}px, transparent 0, transparent ${radius * 0.75}px, rgba(2, 6, 12, 0.42) ${radius * 1.9}px)`,
+              }}
+            />
+            <nav
+              ref={charMenuRef}
+              className="character-menu"
+              aria-label="Find Piyush on"
+              style={{ left: charBox.headX, top: charBox.headY }}
+            >
+              <span className="character-bubble is-open" style={{ top: -radius - 82 }}>
+                HI! FIND ME ON
+              </span>
+              {SOCIAL_LINKS.map((link, index) => {
+                const count = SOCIAL_LINKS.length;
+                const angle = ((-168 + (count > 1 ? (index * 156) / (count - 1) : 78)) * Math.PI) / 180;
+                const style = {
+                  "--dx": `${Math.round(Math.cos(angle) * radius)}px`,
+                  "--dy": `${Math.round(Math.sin(angle) * radius)}px`,
+                  "--delay": `${200 + index * 70}ms`,
+                } as CSSProperties;
+                return (
+                  <a
+                    key={link.id}
+                    className="character-option"
+                    style={style}
+                    href={link.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => setCharOpen(false)}
+                  >
+                    <span className="character-option-icon">{SOCIAL_ICONS[link.id]}</span>
+                    <span className="character-option-label">{link.label}</span>
+                  </a>
+                );
+              })}
+            </nav>
+          </>
+        )}
+      </>
+    )}
+    </>
   );
 }

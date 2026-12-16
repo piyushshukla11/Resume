@@ -3362,3 +3362,91 @@ main textarea,
 @media (max-width: 720px) {
   .contact-page-shell .contact-main-content { padding-top: 96px; }
 }
+
+/* ==========================================================================
+   The character in the scene: click him to see where to find Piyush
+   ========================================================================== */
+html.is-over-character, html.is-over-character body { cursor: pointer; }
+.character-hotspot {
+  position: fixed;
+  z-index: 25;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none; /* clicks come through the page listener */
+}
+.character-hotspot:focus-visible { outline: 2px dashed #4ade80; outline-offset: 4px; }
+.character-scrim { position: fixed; inset: 0; z-index: 58; animation: character-bubble-in .2s ease-out both; }
+.character-menu { position: fixed; z-index: 59; width: 0; height: 0; }
+.character-bubble {
+  position: fixed;
+  z-index: 26;
+  padding: 7px 10px;
+  border: 2px solid #0b1220;
+  background: #f8fafc;
+  color: #0b1220;
+  font-family: var(--font-pixel-heading);
+  font-size: 9px;
+  letter-spacing: .08em;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 #0b1220;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  animation: character-bubble-in .25s ease-out both;
+}
+.character-bubble::after {
+  position: absolute;
+  bottom: -8px;
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 6px;
+  background: #f8fafc;
+  box-shadow: 0 2px 0 #0b1220;
+  content: "";
+}
+.character-bubble.is-open { position: absolute; left: 0; transform: translate(-50%, 0); animation-delay: .12s; }
+@keyframes character-bubble-in { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+.character-option {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: #f8fafc;
+  text-decoration: none;
+  transform: translate(-50%, -50%) translate(var(--dx), var(--dy));
+  animation: character-pop .42s cubic-bezier(.2, 1.5, .4, 1) both;
+  animation-delay: var(--delay);
+}
+.character-option-icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border: 2px solid #4ade80;
+  background: #0b1220;
+  box-shadow: 0 4px 0 #052e16, inset 0 0 0 2px rgba(74, 222, 128, .15);
+  transition: transform .15s ease, background .15s ease;
+}
+.character-option-x { font-size: 20px; line-height: 1; }
+.character-option-label {
+  padding: 3px 6px;
+  background: rgba(11, 18, 32, .88);
+  font-family: var(--font-pixel-heading);
+  font-size: 8px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.character-option:hover .character-option-icon,
+.character-option:focus-visible .character-option-icon { background: #14532d; transform: translateY(-3px); }
+.character-option:focus-visible { outline: none; }
+.character-option:focus-visible .character-option-label { outline: 2px solid #4ade80; }
+@keyframes character-pop {
+  from { opacity: 0; transform: translate(-50%, -50%) translate(0, 0) scale(.3); }
+  to { opacity: 1; transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .character-option, .character-bubble { animation: none; }
+}
+@media print { .character-hotspot, .character-menu, .character-bubble, .character-scrim { display: none !important; } }
