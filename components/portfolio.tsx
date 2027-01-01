@@ -75,8 +75,8 @@ export function Portfolio({ openSource }: { openSource: ContributionGroup[] }) {
     <WeatherCanvas onProjectSelect={(target) => router.push(target === "work" ? "/work" : `/projects/${target}`)} />
     <header className="hud-header">
       <a className="brand-lockup" href="#top" aria-label="ME, return to top"><span className="wordmark">ME<span>.</span></span></a>
-      <button className="mobile-menu-button" aria-label={mobileMenu ? "Close navigation" : "Open navigation"} onClick={() => setMobileMenu((value) => !value)}>{mobileMenu ? <X size={18} /> : <Menu size={18} />}</button>
-      <nav className={`primary-nav${mobileMenu ? " is-open" : ""}`} aria-label="Main navigation">
+      <button className="mobile-menu-button" aria-label={mobileMenu ? "Close navigation" : "Open navigation"} aria-expanded={mobileMenu} aria-controls="main-navigation" onClick={() => setMobileMenu((value) => !value)}>{mobileMenu ? <X size={18} /> : <Menu size={18} />}</button>
+      <nav id="main-navigation" className={`primary-nav${mobileMenu ? " is-open" : ""}`} aria-label="Main navigation">
         <Link href="/work" onClick={() => setMobileMenu(false)}>Work</Link>
         <a href="#open-source" onClick={() => setMobileMenu(false)}>Open source</a>
         <a href="#stack" onClick={() => setMobileMenu(false)}>Stack</a>
