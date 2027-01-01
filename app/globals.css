@@ -386,6 +386,7 @@ button { color: inherit; }
 }
 .primary-nav { display: flex; align-items: center; gap: clamp(15px, 2vw, 29px); }
 .primary-nav a {
+  white-space: nowrap;
   color: #cbd5e1;
   font-family: var(--font-pixel-heading);
   font-size: 12px;
@@ -1413,14 +1414,20 @@ a.domain-count:hover { text-decoration: underline; }
   .competitive-grid { grid-template-columns: 1fr; }
   .principle-card { grid-column: auto; min-height: 110px; }
 }
-@media (max-width: 720px) {
-  .hud-header { top: 12px; width: calc(100% - 24px); min-height: 54px; gap: 8px; padding: 0 11px; }
-  .wordmark { font-size: 20px; }
-  .mobile-menu-button { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; margin-left: auto; border: 1px solid rgba(210, 225, 218, .12); border-radius: 5px; background: transparent; color: #c3d0c8; }
-  .primary-nav { position: absolute; top: calc(100% + 8px); right: 0; left: 0; display: none; align-items: stretch; gap: 0; padding: 7px; border: 1px solid rgba(211, 224, 221, .12); border-radius: 8px; background: rgba(10,15,18,.96); backdrop-filter: blur(18px); }
+/* The links need about 1260px next to the weather menu and the resume button. */
+@media (max-width: 1260px) {
+  .mobile-menu-button { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; margin-left: auto; border: 2px solid #334155;  background: transparent; color: #c3d0c8; }
+  .primary-nav { position: absolute; top: calc(100% + 8px); right: 0; left: 0; display: none; align-items: stretch; gap: 0; padding: 7px; border: 3px solid rgba(56, 189, 248, .45);  background: rgba(10,15,18,.96); backdrop-filter: blur(18px); }
   .primary-nav.is-open { display: flex; flex-direction: column; }
   .primary-nav a { padding: 12px; border-bottom: 1px solid rgba(211,224,221,.06); font-size: 12px; }
   .primary-nav a:last-child { border-bottom: 0; }
+}
+@media (min-width: 721px) and (max-width: 1260px) {
+  .primary-nav { left: auto; width: 300px; }
+}
+@media (max-width: 720px) {
+  .hud-header { top: 12px; width: calc(100% - 24px); min-height: 54px; gap: 8px; padding: 0 11px; }
+  .wordmark { font-size: 20px; }
   .hud-actions { gap: 3px; }
   .weather-control select { max-width: 82px; padding-left: 5px; font-size: 12px; }
   .weather-control > svg { display: none; }
