@@ -435,3 +435,81 @@ test("rain: the character gets up, walks out from under the tree and stays on dr
   const short = walkLength(phone);
   assert.ok((phone.sitter.x / 4 + 9.5 + short) * 4 <= phone.standRight, "never into the river");
 });
+
+test("footer: no page writes the year during rendering, which breaks after New Year", async () => {
+  const fs = await import("node:fs");
+  for (const file of ["components/portfolio.tsx", "components/engineering-index.tsx", "app/projects/[id]/page.tsx"]) {
+    const src = fs.readFileSync(file, "utf8");
+    assert.ok(!src.includes("getFullYear"), `${file} must use <FooterYear />`);
+    assert.ok(src.includes("<FooterYear />"), `${file} must show the year`);
+  }
+  assert.ok(fs.readFileSync("components/footer-year.tsx", "utf8").includes("useSyncExternalStore"));
+});
+
+test("open source: GitHub updates the saved list, and the saved list works without GitHub", async () => {
+  const { SAVED_CONTRIBUTIONS, mergeContributions, groupContributions, getContributions } = await import("../lib/contributions.ts");
+  const godot = "https://api.github.com/repos/godotengine/godot";
+  const updated = mergeContributions(SAVED_CONTRIBUTIONS, [
+    { number: 126819, state: "closed", repository_url: godot, pull_request: { merged_at: "2027-01-05T00:00:00Z" } },
+    { number: 127006, state: "closed", repository_url: godot, pull_request: { merged_at: null } },
+    { number: 130000, state: "open", title: "A new one", repository_url: godot, pull_request: { merged_at: null } },
+    { number: 1, state: "open", title: "Elsewhere", repository_url: "https://api.github.com/repos/someone/else", pull_request: {} },
+  ]);
+  const find = (number) => updated.find((item) => item.number === number);
+  assert.equal(find(126819).state, "merged", "a merged pull request moves to merged");
+  assert.ok(find(126819).summary, "and keeps its hand-written text");
+  assert.equal(find(127006), undefined, "closed without merging disappears");
+  assert.equal(find(130000).title, "A new one", "a new one shows up under its own title");
+  assert.equal(find(1), undefined, "other repositories are ignored");
+
+  const first = groupContributions(SAVED_CONTRIBUTIONS)[0].items;
+  assert.equal(first[0].state, "merged");
+  assert.ok(first[1].approved, "approved comes before the rest");
+  assert.ok(!SAVED_CONTRIBUTIONS.some((item) => item.number === 125884), "the closed Godot pull request is not listed");
+
+  const realFetch = globalThis.fetch;
+  for (const broken of [async () => { throw new Error("offline"); }, async () => new Response("{}", { status: 403 }), async () => new Response("{}")]) {
+    globalThis.fetch = broken;
+    assert.deepEqual(await getContributions(), SAVED_CONTRIBUTIONS);
+  }
+  globalThis.fetch = realFetch;
+});
+
+test("projects: every snippet links to exact lines of a commit, and unsupported claims stay gone", async () => {
+  const fs = await import("node:fs");
+  const { featuredProjects } = await import("../lib/projects.ts");
+  for (const { id, codeHighlight, status } of featuredProjects) {
+    if (status === "design") {
+      assert.equal(codeHighlight, undefined, `${id} has no code to show`);
+      continue;
+    }
+    assert.match(codeHighlight.url, /^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[0-9a-f]{40}\/.+#L\d+-L\d+$/, id);
+  }
+  const text = ["lib/projects.ts", "components/portfolio.tsx", "components/engineering-index.tsx", "app/projects/[id]/page.tsx"]
+    .map((file) => fs.readFileSync(file, "utf8")).join("\n");
+  for (const claim of ["96.4%", "450ms", "<12ms", "14 days", "0.10 pixels", "OWNER VERIFIED", "PRODUCTION SYSTEMS", "VERIFIED OUTCOMES"]) {
+    assert.ok(!text.includes(claim), `"${claim}" has no source`);
+  }
+});
+
+test("css: no text below 12px on screen", async () => {
+  const fs = await import("node:fs");
+  const css = fs.readFileSync("app/globals.css", "utf8");
+  const sizes = [...css.matchAll(/font(?:-size)?:\s*(?:\d+\s+)?(\d+(?:\.\d+)?)px/g)].map((match) => Number(match[1]));
+  assert.ok(sizes.length > 50);
+  assert.ok(Math.min(...sizes) >= 12, `smallest is ${Math.min(...sizes)}px`);
+});
+
+test("weather-state: the page built at night matches the one opened by day", async () => {
+  const fs = await import("node:fs");
+  const { resolveWeatherState } = await import("../lib/weather-state.ts");
+  const RealDate = globalThis.Date;
+  const at = (hour) => {
+    globalThis.Date = class extends RealDate { getHours() { return hour; } };
+    try { return resolveWeatherState(null, "auto").isNight; } finally { globalThis.Date = RealDate; }
+  };
+  assert.equal(at(3), at(14), "the default must not read the clock");
+  assert.equal(resolveWeatherState(null, "auto", 23).isNight, true, "the visitor's hour decides");
+  assert.equal(resolveWeatherState(null, "auto", 11).isNight, false);
+  assert.ok(!/getHours\(\)/.test(fs.readFileSync("lib/weather-state.ts", "utf8")));
+});

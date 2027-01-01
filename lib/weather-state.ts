@@ -8,6 +8,8 @@ export type WeatherContextValue = {
   minimal: boolean;
   setMode: (mode: WeatherMode) => void;
   setMinimal: (minimal: boolean) => void;
+  /** The visitor's hour; noon while the page is being built or starting up. */
+  localHour: number;
   refreshLocation: () => void;
   setLocation: (latitude: number, longitude: number) => void;
 };
@@ -22,8 +24,10 @@ export const simulatedCondition: Record<WeatherMode, WeatherCondition | null> = 
   mist: "fog",
 };
 
-export function createDefaultSnapshot(mode: WeatherMode = "clear-day"): WeatherSnapshot {
-  const hour = typeof Date !== "undefined" ? new Date().getHours() : 12;
+// Used until live weather arrives. The hour is passed in, never read from the
+// clock here: pages are built hours or weeks before they are opened, and React
+// throws an error when the built page says day and the browser says night.
+export function createDefaultSnapshot(mode: WeatherMode = "clear-day", hour = 12): WeatherSnapshot {
   const isNight = mode === "clear-night" || (mode === "auto" && (hour < 6 || hour >= 18));
   return {
     latitude: 12.9716,
@@ -51,8 +55,8 @@ export function createDefaultSnapshot(mode: WeatherMode = "clear-day"): WeatherS
   };
 }
 
-export function withMode(snapshot: WeatherSnapshot | null, mode: WeatherMode): WeatherSnapshot {
-  const base = snapshot ?? createDefaultSnapshot(mode);
+export function withMode(snapshot: WeatherSnapshot | null, mode: WeatherMode, hour?: number): WeatherSnapshot {
+  const base = snapshot ?? createDefaultSnapshot(mode, hour);
   const condition = simulatedCondition[mode];
   if (!condition) return base;
   const isNight = mode === "clear-night";
@@ -65,8 +69,8 @@ export function withMode(snapshot: WeatherSnapshot | null, mode: WeatherMode): W
   };
 }
 
-export function resolveWeatherState(snapshot: WeatherSnapshot | null, mode: WeatherMode) {
-  const active = withMode(snapshot, mode);
+export function resolveWeatherState(snapshot: WeatherSnapshot | null, mode: WeatherMode, hour?: number) {
+  const active = withMode(snapshot, mode, hour);
   const condition = active.condition;
   const isNight = active.atmosphere === "night" || mode === "clear-night" || !active.isDay;
   const isRain = condition === "rain" || condition === "thunderstorm" || mode === "rain";
