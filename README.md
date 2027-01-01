@@ -28,7 +28,8 @@ The sky behind the page follows the real weather where you are, with pixel sun, 
 |---|---|
 | 🌦️ **Live weather sky** | A canvas scene driven by [Open-Meteo](https://open-meteo.com): real sun position, moon phase, cloud cover, rain, snow and fog for the visitor's location. You can also preview any condition from the header menu. |
 | 🗂️ **Engineering index** | Every project in one archive, with category tabs and keyword search, at `/work`. |
-| 📄 **Case studies** | A page per project covering the problem, architecture, implementation, a code snippet, challenges solved and outcomes. |
+| 🔧 **Open source** | Pull requests to game engines on the home page. Merged or open comes from GitHub, asked at most once an hour. |
+| 📄 **Case studies** | A page per project: the problem, how it works, real code from the repository, and what it can't do yet. |
 | ⌨️ **Command palette** | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd> to jump anywhere, copy the email address, download the resume or print the page. |
 | 👾 **Pixel intro** | A pixel "ME" that pops in and dissolves block by block, once per visit. It is skipped for visitors who prefer reduced motion. |
 | 🛡️ **Owner curation** | New public GitHub repos wait in a private review queue. They appear on the site only after you approve them. |
@@ -64,7 +65,7 @@ The sky behind the page follows the real weather where you are, with pixel sun, 
 
 | Route | What it is |
 |---|---|
-| `/` | Home: hero, featured work, tech stack, competitive programming, timeline and contact |
+| `/` | Home: hero, featured work, open-source pull requests, tech stack, competitive programming, timeline and contact |
 | `/work`, `/projects` | Engineering index with category tabs and search |
 | `/projects/[id]` | Case study for one project, e.g. [`/projects/voyage`](https://zogratis.vercel.app/projects/voyage) |
 | `/contact` | Email, LinkedIn, GitHub and LeetCode, plus a quick note form that opens Gmail |
@@ -86,6 +87,7 @@ npm run dev        # http://localhost:3000
 | `npm start` | Serves the production build |
 | `npm run lint` | Runs ESLint |
 | `npm test` | Runs the Node test suite in `tests/` |
+| `npm run check:snippets` | Compares every code snippet with the file it links to on GitHub (needs a network connection) |
 
 ## ✦ Configuration
 
@@ -128,6 +130,8 @@ An authenticated `GET /api/github/sync` (`Authorization: Bearer <ADMIN_TOKEN>`) 
 
 ## ✦ Resume export
 
+The resume is written in LaTeX in `resume/ME.tex`. `resume/build.sh` builds it with [Tectonic](https://tectonic-typesetting.github.io), checks that it fits on one page, and updates `public/ME.pdf`.
+
 - **Resume PDF** in the header, or **Download resume (PDF)** in the command palette, downloads `public/ME.pdf`.
 - **Export page as PDF** in the command palette prints the page with its print stylesheet. Choose *Save as PDF* in the browser's print dialog.
 
@@ -143,9 +147,11 @@ app/
 components/              portfolio, weather canvas, command palette, intro, drawers
 lib/
   projects.ts            project and case-study content (edit this to add a project)
+  contributions.ts       open-source pull requests
   weather*.ts            weather fetching, sky state and clouds
   github-sync.ts         repository ingestion and webhook verification
   project-store.ts       encrypted curation store
+resume/ME.tex            source of the resume
 public/ME.pdf            the resume
 tests/                   node:test suite
 ```
