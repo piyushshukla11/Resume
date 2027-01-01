@@ -14,8 +14,8 @@ interface WeatherShellProps {
 
 export function WeatherShell({ className = "", children, showCanvas = true }: WeatherShellProps) {
   const router = useRouter();
-  const { weather, mode, minimal } = useWeather();
-  const { weatherClass } = useMemo(() => resolveWeatherState(weather, mode), [weather, mode]);
+  const { weather, mode, minimal, localHour } = useWeather();
+  const { weatherClass } = useMemo(() => resolveWeatherState(weather, mode, localHour), [weather, mode, localHour]);
 
   return (
     <div className={`site-shell ${weatherClass}${minimal ? " focus-mode" : ""} ${className}`.trim()}>

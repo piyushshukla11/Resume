@@ -106,7 +106,7 @@ function createStars(w: number, h: number, count: number): Star[] {
 export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectId: string) => void } = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const { weather, mode, minimal, loading } = useWeather();
+  const { weather, mode, minimal, loading, localHour } = useWeather();
   // Build the scene once the real weather is known (or failed to load), not
   // for the placeholder first.
   const sceneReady = !loading || weather !== null || mode !== "auto";
@@ -175,8 +175,8 @@ export function WeatherCanvas({ onProjectSelect }: { onProjectSelect?: (projectI
   }, [isDialogueOpen]);
 
   const { active, condition, isNight, isRain, isSnow, isFog, isCloudy, isPartlyCloudy, isSunny } = useMemo(
-    () => resolveWeatherState(weather, mode),
-    [weather, mode]
+    () => resolveWeatherState(weather, mode, localHour),
+    [weather, mode, localHour]
   );
   // Rounded so small changes in reported cover don't rebuild the scene.
   const cloudCover = Math.round((active.cloudCover ?? 40) / 10) * 10;

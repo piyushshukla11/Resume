@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { conditionFromCode, type WeatherMode, type WeatherSnapshot } from "@/lib/weather";
 import type { WeatherContextValue } from "@/lib/weather-state";
@@ -10,6 +10,8 @@ const MODE_KEY = "me-weather-mode";
 const MINIMAL_KEY = "me-minimal-mode";
 const LOCATION_KEY = "me-location-override";
 const REFRESH_MS = 15 * 60 * 1000;
+const never = () => () => {};
+const currentHour = () => new Date().getHours();
 
 export function WeatherProvider({ children }: { children: ReactNode }) {
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
@@ -17,6 +19,7 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [minimal, setMinimalState] = useState(false);
+  const localHour = useSyncExternalStore(never, currentHour, () => 12);
   // The last request, so the periodic refresh asks for the same place.
   const lastRequest = useRef<{ coordinates?: { latitude: number; longitude: number }; label?: string }>({});
 
@@ -156,7 +159,7 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(MINIMAL_KEY, String(next));
   }, []);
 
-  const value = useMemo(() => ({ weather, mode, loading, error, minimal, setMode, setMinimal, refreshLocation, setLocation }), [weather, mode, loading, error, minimal, setMode, setMinimal, refreshLocation, setLocation]);
+  const value = useMemo(() => ({ weather, mode, loading, error, minimal, localHour, setMode, setMinimal, refreshLocation, setLocation }), [weather, mode, loading, error, minimal, localHour, setMode, setMinimal, refreshLocation, setLocation]);
   return <WeatherContext.Provider value={value}>{children}</WeatherContext.Provider>;
 }
 
