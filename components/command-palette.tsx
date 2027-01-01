@@ -7,8 +7,9 @@ import { ArrowDownToLine, ArrowUpRight, AtSign, Check, Command, Search } from "l
 import { featuredProjects } from "@/lib/projects";
 
 const commands = [
-  { label: "Open Engineering Index", hint: `Dedicated page with all ${featuredProjects.length} systems`, type: "route", value: "/work" },
+  { label: "Open Engineering Index", hint: `Dedicated page with all ${featuredProjects.length} projects`, type: "route", value: "/work" },
   { label: "Jump to Work", hint: "Projects and engineering index preview", type: "section", value: "work" },
+  { label: "Jump to Open source", hint: "Pull requests to Godot, Terasology and GDevelop", type: "section", value: "open-source" },
   { label: "Jump to Stack", hint: "Languages and tools", type: "section", value: "stack" },
   { label: "Jump to Experience", hint: "Education and milestones", type: "section", value: "experience" },
   { label: "Jump to Competitive", hint: "Problem solving profiles", type: "section", value: "competitive" },
@@ -18,7 +19,7 @@ const commands = [
   { label: "Open LinkedIn", hint: "piyush-shukla-dev", type: "link", value: "https://www.linkedin.com/in/piyush-shukla-dev" },
   { label: "Compose email", hint: "Open in Gmail composer", type: "compose", value: "compose" },
   { label: "Copy email address", hint: "Copy to clipboard", type: "email", value: "email" },
-  { label: "Download resume (PDF)", hint: "Download official ME.pdf resume", type: "link", value: "/ME.pdf" },
+  { label: "Download resume (PDF)", hint: "One page", type: "link", value: "/ME.pdf" },
   { label: "Export page as PDF", hint: "Print-ready, ATS-friendly layout", type: "print", value: "print" },
   { label: "Toggle focus mode", hint: "Quiet the weather canvas", type: "focus", value: "focus" },
   { label: "Replay intro animation", hint: "ME pixel pop-up & block dissolve", type: "intro", value: "intro" },

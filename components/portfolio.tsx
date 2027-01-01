@@ -8,8 +8,11 @@ import { useWeather } from "@/components/weather-provider";
 import { resolveWeatherState } from "@/lib/weather-state";
 import { WeatherCanvas } from "@/components/weather-canvas";
 import { AdminDrawer } from "@/components/admin-drawer";
+import { FooterYear } from "@/components/footer-year";
+import { OpenSource } from "@/components/open-source";
 import { CommandPalette } from "@/components/command-palette";
-import { featuredProjects } from "@/lib/projects";
+import type { ContributionGroup } from "@/lib/contributions";
+import { featuredProjects, projectKind } from "@/lib/projects";
 import type { PortfolioProject } from "@/lib/projects";
 import type { WeatherCondition, WeatherMode } from "@/lib/weather";
 
@@ -27,6 +30,7 @@ const conditionLabels: Record<WeatherCondition, string> = {
 };
 const pad = (value: number) => String(value).padStart(2, "0");
 const projectTotal = featuredProjects.length;
+const teamTotal = featuredProjects.filter((project) => project.team).length;
 const systemsTotal = featuredProjects.filter((project) => project.category === "systems").length;
 const aiTotal = featuredProjects.filter((project) => project.category === "ai").length;
 const highlightProjects = ["voyage", "ulpin-cadastre"]
@@ -36,15 +40,16 @@ const isStackPrimary = (item: string) =>
   !["unity", "c++", "blender", "sql"].includes(item.toLowerCase());
 const milestones = [
   { date: "2025 — PRESENT", title: "Robotics & Artificial Intelligence", detail: "Undergraduate studies · Bengaluru", mark: "01" },
-  { date: "HACK MALENADU ’26", title: "PRISM · Top 12 finalist", detail: "AI-powered customer review intelligence", mark: "02" },
-  { date: "RIFT ’26", title: "Systems under constraints", detail: "Competitive build sprint and prototype work", mark: "03" },
-  { date: "YUGAANTAR", title: "Ideas into working systems", detail: "Hackathon prototyping across software and hardware", mark: "04" },
-  { date: "ONGOING", title: "Hardware & IoT experiments", detail: "Prototyping at the edge of software and physical systems", mark: "05" },
+  { date: "NOV – DEC 2026", title: "First pull requests merged", detail: "Two in Terasology, one in the Godot Engine", mark: "02" },
+  { date: "HACK MALENADU ’26", title: "PRISM · Top 12 finalist", detail: "AI-powered customer review intelligence", mark: "03" },
+  { date: "RIFT ’26", title: "Systems under constraints", detail: "Competitive build sprint and prototype work", mark: "04" },
+  { date: "YUGAANTAR", title: "Ideas into working systems", detail: "Hackathon prototyping across software and hardware", mark: "05" },
+  { date: "ONGOING", title: "Hardware & IoT experiments", detail: "Prototyping at the edge of software and physical systems", mark: "06" },
 ];
 
-export function Portfolio() {
+export function Portfolio({ openSource }: { openSource: ContributionGroup[] }) {
   const router = useRouter();
-  const { weather, mode, setMode, minimal, setMinimal, refreshLocation, error } = useWeather();
+  const { weather, mode, localHour, setMode, minimal, setMinimal, refreshLocation, error } = useWeather();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -60,7 +65,7 @@ export function Portfolio() {
     return () => window.removeEventListener("keydown", keys);
   }, []);
 
-  const { weatherClass } = useMemo(() => resolveWeatherState(weather, mode), [weather, mode]);
+  const { weatherClass } = useMemo(() => resolveWeatherState(weather, mode, localHour), [weather, mode, localHour]);
   // Show that live weather is live: "Live 29° Clear".
   const liveLabel = weather && weather.source === "open-meteo" && Number.isFinite(weather.temperature)
     ? `Live ${Math.round(weather.temperature)}° ${weather.condition === "partly-cloudy" && weather.cloudCover < 40 ? "Fair" : conditionLabels[weather.condition]}`
@@ -73,6 +78,7 @@ export function Portfolio() {
       <button className="mobile-menu-button" aria-label={mobileMenu ? "Close navigation" : "Open navigation"} onClick={() => setMobileMenu((value) => !value)}>{mobileMenu ? <X size={18} /> : <Menu size={18} />}</button>
       <nav className={`primary-nav${mobileMenu ? " is-open" : ""}`} aria-label="Main navigation">
         <Link href="/work" onClick={() => setMobileMenu(false)}>Work</Link>
+        <a href="#open-source" onClick={() => setMobileMenu(false)}>Open source</a>
         <a href="#stack" onClick={() => setMobileMenu(false)}>Stack</a>
         <a href="#competitive" onClick={() => setMobileMenu(false)}>Competitive</a>
         <a href="#experience" onClick={() => setMobileMenu(false)}>Experience</a>
@@ -107,7 +113,7 @@ export function Portfolio() {
           rel="noopener noreferrer"
           className="export-button"
           download="ME.pdf"
-          title="Download official ME.pdf resume"
+          title="Download my resume as a PDF"
         >
           <ArrowDownToLine size={14} />
           <span>Resume PDF</span>
@@ -142,7 +148,7 @@ export function Portfolio() {
           <div className="index-gateway-header">
             <div className="gateway-badge">
               <span className="status-light" />
-              <span>DEDICATED ARCHIVE · {projectTotal} PRODUCTION SYSTEMS</span>
+              <span>{projectTotal} PROJECTS · {teamTotal} BUILT WITH A TEAM</span>
             </div>
             <Link href="/work" className="button button-primary">
               <span>Open Index</span>
@@ -154,29 +160,29 @@ export function Portfolio() {
             <div className="gateway-domain-item">
               <span className="domain-index">01</span>
               <h4>Systems & Low-Level</h4>
-              <p>Linux kernel namespaces, seccomp BPF isolation, and custom runtime execution engines.</p>
-              <span className="domain-count">{pad(systemsTotal)} SYSTEMS</span>
+              <p>Sandboxes that run untrusted code in C, with Linux namespaces, cgroups and seccomp.</p>
+              <span className="domain-count">{pad(systemsTotal)} PROJECTS</span>
             </div>
             <div className="gateway-domain-item">
               <span className="domain-index">02</span>
-              <h4>Planetary AI & Vision</h4>
-              <p>Chandrayaan-2 correspondence, YOLOv9 crater detection, and SPICE ephemeris pipelines.</p>
-              <span className="domain-count">{pad(aiTotal)} SYSTEMS</span>
+              <h4>AI & Computer Vision</h4>
+              <p>Lining up photos of the Moon, reading product reviews, and answering spoken questions.</p>
+              <span className="domain-count">{pad(aiTotal)} PROJECTS</span>
             </div>
             <div className="gateway-domain-item">
               <span className="domain-index">03</span>
-              <h4>Graphics & Spatial CAD</h4>
-              <p>3D spatial mathematical simulations, CesiumJS planetary viewer, and cadastre integrity.</p>
-              <span className="domain-count">VERIFIED</span>
+              <h4>Games & 3D</h4>
+              <p>Fixes for open-source game engines, and a 3D globe where every flat has its own ID.</p>
+              <a className="domain-count" href="#open-source">SEE OPEN SOURCE ↓</a>
             </div>
           </div>
 
           {/* Featured flagship preview cards */}
           <div className="gateway-preview-section">
             <div className="gateway-preview-title">
-              <span>FEATURED HIGHLIGHTS</span>
+              <span>TWO TO START WITH</span>
               <Link href="/work" className="gateway-view-all">
-                <span>View all {projectTotal} systems in index</span>
+                <span>See all {projectTotal}</span>
                 <ArrowRight size={13} />
               </Link>
             </div>
@@ -196,9 +202,9 @@ export function Portfolio() {
                     ))}
                   </span>
                   <span className="project-card-foot">
-                    <span>{project.featured ? "FEATURED CASE STUDY" : "OWNER APPROVED · GITHUB"}</span>
+                    <span>{projectKind(project).toUpperCase()}</span>
                     <span className="card-webpage-btn" aria-label={`Open ${project.title} webpage`}>
-                      <span>WEBPAGE</span>
+                      <span>READ MORE</span>
                       <ArrowUpRight size={13} />
                     </span>
                   </span>
@@ -210,19 +216,21 @@ export function Portfolio() {
           {/* Launchpad Banner */}
           <div className="index-launchpad-row">
             <div className="launchpad-text">
-              <strong>Complete Architecture Archive</strong>
-              <p>Browse all {projectTotal} projects with interactive category filters, real-time keyword search, and deep case studies.</p>
+              <strong>Everything in one place</strong>
+              <p>All {projectTotal} projects, with search, filters and how each one works.</p>
             </div>
             <Link href="/work" className="index-launchpad-btn">
-              <span>OPEN FULL ENGINEERING INDEX ({projectTotal})</span>
+              <span>OPEN THE INDEX ({projectTotal})</span>
               <ArrowRight size={16} />
             </Link>
           </div>
         </div>
       </section>
 
+      <OpenSource groups={openSource} />
+
       <section id="stack" className="section-wrap stack-section section-anchor" aria-labelledby="stack-title">
-        <div className="section-heading"><div><p className="eyebrow">02 ❖ TOOLING & CRAFT</p><h2 id="stack-title">A practical toolkit<span>.</span></h2></div><p className="section-aside">The tools change. The instinct to understand<br />the system stays.</p></div>
+        <div className="section-heading"><div><p className="eyebrow">03 ❖ TOOLING & CRAFT</p><h2 id="stack-title">A practical toolkit<span>.</span></h2></div><p className="section-aside">The tools change. The instinct to understand<br />the system stays.</p></div>
         <div className="stack-matrix">
           {stacks.map((group, groupIndex) => {
             const sortedItems = [...group.items].sort((a, b) => {
@@ -255,12 +263,12 @@ export function Portfolio() {
       </section>
 
       <section id="competitive" className="section-wrap competitive-section section-anchor" aria-labelledby="competitive-title">
-        <div className="section-heading"><div><p className="eyebrow">03 ❖ ALGORITHMIC PROOF-OF-WORK</p><h2 id="competitive-title">Think in constraints<span>.</span></h2></div><p className="section-aside">Practice that carries back into the code:<br />clear invariants, measured trade-offs.</p></div>
+        <div className="section-heading"><div><p className="eyebrow">04 ❖ PROBLEM SOLVING</p><h2 id="competitive-title">Think in constraints<span>.</span></h2></div><p className="section-aside">Practice that carries back into the code:<br />clear invariants, measured trade-offs.</p></div>
         <div className="competitive-grid">
           <a className="profile-card" href={`https://leetcode.com/u/${encodeURIComponent(leetcodeUsername)}/`} target="_blank" rel="noreferrer">
             <span className="profile-mark">LC</span>
             <span className="profile-body">
-              <span className="eyebrow">PROBLEM SOLVING</span>
+              <span className="eyebrow">PROFILE</span>
               <strong>LeetCode</strong>
               <small>Dynamic programming · graphs · trees & algorithms</small>
             </span>
@@ -271,17 +279,17 @@ export function Portfolio() {
       </section>
 
       <section id="experience" className="section-wrap experience-section section-anchor" aria-labelledby="experience-title">
-        <div className="section-heading"><div><p className="eyebrow">04 ❖ EDUCATION & MILESTONES</p><h2 id="experience-title">Learning by building<span>.</span></h2></div><p className="section-aside">A timeline of rooms entered, ideas tested,<br />and systems made real.</p></div>
+        <div className="section-heading"><div><p className="eyebrow">05 ❖ EDUCATION & MILESTONES</p><h2 id="experience-title">Learning by building<span>.</span></h2></div><p className="section-aside">A timeline of rooms entered, ideas tested,<br />and systems made real.</p></div>
         <div className="timeline">{milestones.map((item) => <article className="timeline-row" key={item.mark}><span className="timeline-mark">{item.mark}</span><span className="timeline-date">{item.date}</span><div className="timeline-copy"><h3>{item.title}</h3><p>{item.detail}</p></div><span className="timeline-dot" /></article>)}</div>
       </section>
 
       <section id="contact" className="section-wrap contact-section section-anchor" aria-labelledby="contact-title">
         <div className="contact-orbit" aria-hidden="true"><span /><span /><span /></div>
-        <div className="contact-content"><p className="eyebrow">05 ❖ OPEN CHANNEL</p><h2 id="contact-title">Let’s make<br /><em>something matter.</em></h2><p>For systems engineering, game development, internships, or a curious technical conversation.</p><div className="contact-actions">{email ? <a className="button button-primary" href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}`} target="_blank" rel="noreferrer">Start a conversation <ArrowUpRight size={15} /></a> : <a className="button button-primary" href="https://github.com/piyushshukla11" target="_blank" rel="noreferrer">Reach out on GitHub <ArrowUpRight size={15} /></a>}<a className="button button-outline" href="https://www.linkedin.com/in/piyush-shukla-dev" target="_blank" rel="noreferrer"><Linkedin size={15} /> LinkedIn</a><Link className="button button-outline" href="/contact">View Profile & Contact Page <ArrowRight size={14} /></Link></div></div>
+        <div className="contact-content"><p className="eyebrow">06 ❖ OPEN CHANNEL</p><h2 id="contact-title">Let’s make<br /><em>something matter.</em></h2><p>For systems engineering, game development, internships, or a curious technical conversation.</p><div className="contact-actions">{email ? <a className="button button-primary" href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}`} target="_blank" rel="noreferrer">Start a conversation <ArrowUpRight size={15} /></a> : <a className="button button-primary" href="https://github.com/piyushshukla11" target="_blank" rel="noreferrer">Reach out on GitHub <ArrowUpRight size={15} /></a>}<a className="button button-outline" href="https://www.linkedin.com/in/piyush-shukla-dev" target="_blank" rel="noreferrer"><Linkedin size={15} /> LinkedIn</a><Link className="button button-outline" href="/contact">View Profile & Contact Page <ArrowRight size={14} /></Link></div></div>
       </section>
     </main>
 
-    <footer className="site-footer"><a href="#top" className="footer-brand">ME<span>.</span></a><span>PIYUSH SHUKLA · SYSTEMS / GAMES / SOFTWARE</span><div><Link href="/work">WORK</Link><Link href="/contact">CONTACT</Link><a href="https://github.com/piyushshukla11" target="_blank" rel="noreferrer">GITHUB</a><a href="https://www.linkedin.com/in/piyush-shukla-dev" target="_blank" rel="noreferrer">LINKEDIN</a><button onClick={() => setPaletteOpen(true)}><Command size={12} /> COMMANDS</button></div><span className="footer-year">© {new Date().getFullYear()}</span></footer>
+    <footer className="site-footer"><a href="#top" className="footer-brand">ME<span>.</span></a><span>PIYUSH SHUKLA · SYSTEMS / GAMES / SOFTWARE</span><div><Link href="/work">WORK</Link><Link href="/contact">CONTACT</Link><a href="https://github.com/piyushshukla11" target="_blank" rel="noreferrer">GITHUB</a><a href="https://www.linkedin.com/in/piyush-shukla-dev" target="_blank" rel="noreferrer">LINKEDIN</a><button onClick={() => setPaletteOpen(true)}><Command size={12} /> COMMANDS</button></div><FooterYear /></footer>
 
     <button className="command-hint" onClick={() => setPaletteOpen(true)} aria-label="Open command palette"><Command size={14} /><span>COMMANDS</span><kbd>⌘ K</kbd></button>
     <AdminDrawer open={adminOpen} onClose={() => setAdminOpen(false)} />

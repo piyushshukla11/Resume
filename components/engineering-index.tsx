@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Github, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import type { PortfolioProject, ProjectCategory } from "@/lib/projects";
+import { FooterYear } from "@/components/footer-year";
 import { WeatherShell } from "@/components/weather-shell";
+import { projectKind } from "@/lib/projects";
 
 type CategoryFilter = ProjectCategory | "all";
 
@@ -85,21 +87,21 @@ export function EngineeringIndexView({ projects: featured }: { projects: Portfol
             Builds shaped by curiosity, constraints, and the details underneath.
           </p>
           <p className="project-hero-summary">
-            A complete catalogue of low-level execution sandboxes, planetary optical correspondence pipelines,
-            customer intelligence models, and distributed CAD systems. Click any build to inspect its kernel
-            isolation mechanics, architectural pipeline, and benchmark metrics.
+            Sandboxes that run untrusted code, tools that line up photos of the Moon, and a 3D globe where every
+            flat has an ID. Open a project to see the problem, how it works, real code from the repository, and
+            what doesn’t work yet.
           </p>
 
           <div className="index-metrics-banner">
             <div className="index-metric-pill">
               <span className="metric-count">{projects.length.toString().padStart(2, "0")}</span>
-              <span className="metric-tag">TOTAL BUILDS</span>
+              <span className="metric-tag">PROJECTS</span>
             </div>
             <div className="index-metric-pill">
               <span className="metric-count">
                 {projects.filter((p) => p.category === "systems").length.toString().padStart(2, "0")}
               </span>
-              <span className="metric-tag">SYSTEMS & RUNTIMES</span>
+              <span className="metric-tag">SYSTEMS</span>
             </div>
             <div className="index-metric-pill">
               <span className="metric-count">
@@ -108,8 +110,8 @@ export function EngineeringIndexView({ projects: featured }: { projects: Portfol
               <span className="metric-tag">AI & ML</span>
             </div>
             <div className="index-metric-pill">
-              <span className="metric-count">100%</span>
-              <span className="metric-tag">OWNER VERIFIED</span>
+              <span className="metric-count">{projects.filter((p) => p.team).length.toString().padStart(2, "0")}</span>
+              <span className="metric-tag">BUILT WITH A TEAM</span>
             </div>
           </div>
         </section>
@@ -164,7 +166,7 @@ export function EngineeringIndexView({ projects: featured }: { projects: Portfol
           {/* Results Counter */}
           <div className="index-results-meta">
             <span>
-              SHOWING {filteredProjects.length.toString().padStart(2, "0")} OF {projects.length.toString().padStart(2, "0")} ARCHIVED SYSTEMS
+              SHOWING {filteredProjects.length.toString().padStart(2, "0")} OF {projects.length.toString().padStart(2, "0")} PROJECTS
             </span>
             {searchQuery && (
               <span className="index-filter-indicator">
@@ -201,9 +203,9 @@ export function EngineeringIndexView({ projects: featured }: { projects: Portfol
                     ))}
                   </span>
                   <span className="project-card-foot">
-                    <span>{project.featured ? "FEATURED CASE STUDY" : "OWNER APPROVED · GITHUB"}</span>
+                    <span>{project.featured ? projectKind(project).toUpperCase() : "FROM GITHUB"}</span>
                     <span className="card-webpage-btn">
-                      <span>{project.featured ? "WEBPAGE" : "GITHUB"}</span>
+                      <span>{project.featured ? "READ MORE" : "GITHUB"}</span>
                       <ArrowUpRight size={13} />
                     </span>
                   </span>
@@ -213,14 +215,14 @@ export function EngineeringIndexView({ projects: featured }: { projects: Portfol
           ) : (
             <div className="index-empty-box">
               <SlidersHorizontal size={28} />
-              <h3>No engineering systems matched your query.</h3>
-              <p>Try searching for a different language (e.g. &ldquo;C&rdquo;, &ldquo;Python&rdquo;), runtime primitive, or reset filters.</p>
+              <h3>No project matches that.</h3>
+              <p>Try another language, such as &ldquo;C&rdquo; or &ldquo;Python&rdquo;, or clear the search.</p>
               <button
                 type="button"
                 className="button button-primary"
                 onClick={() => { setActiveFilter("all"); setSearchQuery(""); }}
               >
-                Reset All Filters
+                Show all projects
               </button>
             </div>
           )}
@@ -230,18 +232,18 @@ export function EngineeringIndexView({ projects: featured }: { projects: Portfol
         <section className="section-wrap project-cta-section">
           <div className="project-cta-box">
             <div>
-              <h3>Explore Core Tooling & Matrix</h3>
-              <p>Inspect languages, runtime frameworks, and system competencies on the portfolio homepage.</p>
+              <h3>Open-source work</h3>
+              <p>My pull requests to Godot, Terasology and GDevelop.</p>
             </div>
             <div className="project-cta-actions">
-              <Link href="/#stack" className="button button-primary">
+              <Link href="/#open-source" className="button button-primary">
                 <Sparkles size={14} />
-                <span>View Tech Matrix</span>
+                <span>See pull requests</span>
                 <ArrowUpRight size={13} />
               </Link>
               <Link href="/" className="button button-outline">
                 <ArrowLeft size={14} />
-                <span>Return to Portfolio</span>
+                <span>Home</span>
               </Link>
             </div>
           </div>
@@ -256,7 +258,7 @@ export function EngineeringIndexView({ projects: featured }: { projects: Portfol
           <Link href="/work">ENGINEERING INDEX</Link>
           <a href="https://github.com/piyushshukla11" target="_blank" rel="noreferrer">GITHUB</a>
         </div>
-        <span className="footer-year">© {new Date().getFullYear()}</span>
+        <FooterYear />
       </footer>
     </WeatherShell>
   );

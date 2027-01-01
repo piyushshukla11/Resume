@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Cpu, ExternalLink, Github, Layers } from "lucide-react";
-import { featuredProjects, getProject } from "@/lib/projects";
+import { FooterYear } from "@/components/footer-year";
+import { featuredProjects, getProject, projectKind } from "@/lib/projects";
 import { WeatherShell } from "@/components/weather-shell";
 
 type Props = {
@@ -60,7 +61,7 @@ export default async function ProjectDetailPage({ params }: Props) {
         <section className="section-wrap project-hero-section">
           <div className="project-hero-badge">
             <span className="status-light" />
-            <span className="eyebrow">{project.category.toUpperCase()} · FLAGSHIP ARCHITECTURE</span>
+            <span className="eyebrow">{projectKind(project).toUpperCase()}</span>
           </div>
           <h1 className="project-hero-title">{project.title}</h1>
           <p className="project-hero-subtitle">{project.subtitle}</p>
@@ -69,7 +70,7 @@ export default async function ProjectDetailPage({ params }: Props) {
           <div className="project-repo-banner">
             <a href={project.githubUrl} target="_blank" rel="noreferrer" className="project-repo-link-pill">
               <Github size={15} />
-              <span className="repo-label">Official Repository:</span>
+              <span className="repo-label">Code:</span>
               <span className="repo-name">{project.githubUrl.replace("https://github.com/", "")}</span>
               <ArrowUpRight size={13} />
             </a>
@@ -104,8 +105,8 @@ export default async function ProjectDetailPage({ params }: Props) {
           <section className="section-wrap project-section">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">01 / PROBLEM STATEMENT</p>
-                <h2>The challenge & constraints<span>.</span></h2>
+                <p className="eyebrow">01 / THE PROBLEM</p>
+                <h2>What makes it hard<span>.</span></h2>
               </div>
             </div>
             <div className="project-box">
@@ -118,10 +119,10 @@ export default async function ProjectDetailPage({ params }: Props) {
         <section className="section-wrap project-section">
           <div className="section-heading">
             <div>
-              <p className="eyebrow">02 / SYSTEM ARCHITECTURE</p>
-              <h2>How it is built underneath<span>.</span></h2>
+              <p className="eyebrow">02 / THE PARTS</p>
+              <h2>{project.status === "design" ? "How it would work" : "How it works"}<span>.</span></h2>
             </div>
-            <p className="section-aside">Core subsystems and runtime isolation mechanisms.</p>
+            <p className="section-aside">From the first step to the last.</p>
           </div>
 
           <div className="project-architecture-grid">
@@ -157,8 +158,8 @@ export default async function ProjectDetailPage({ params }: Props) {
           <section className="section-wrap project-section">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">03 / IMPLEMENTATION DETAILS</p>
-                <h2>Technical deep dive<span>.</span></h2>
+                <p className="eyebrow">03 / DETAILS</p>
+                <h2>A closer look<span>.</span></h2>
               </div>
             </div>
             <div className="deep-dive-list">
@@ -177,15 +178,15 @@ export default async function ProjectDetailPage({ params }: Props) {
           <section className="section-wrap project-section">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">04 / KERNEL & CODE LEVEL</p>
-                <h2>Implementation snippet<span>.</span></h2>
+                <p className="eyebrow">04 / CODE</p>
+                <h2>From the repository<span>.</span></h2>
               </div>
-              <p className="section-aside">{project.codeHighlight.filename}</p>
+              <p className="section-aside">Copied as it is, not rewritten for this page.</p>
             </div>
             <div className="code-snippet-box">
               <div className="code-snippet-header">
                 <span className="code-snippet-lang">{project.codeHighlight.language.toUpperCase()}</span>
-                <span className="code-snippet-file">{project.codeHighlight.filename}</span>
+                <a className="code-snippet-file" href={project.codeHighlight.url} target="_blank" rel="noreferrer">{project.codeHighlight.filename} ↗</a>
               </div>
               <pre className="code-snippet-pre">
                 <code>{project.codeHighlight.snippet}</code>
@@ -199,8 +200,8 @@ export default async function ProjectDetailPage({ params }: Props) {
           <section className="section-wrap project-section">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">05 / CHALLENGES SOLVED</p>
-                <h2>Hard problems, handled<span>.</span></h2>
+                <p className="eyebrow">05 / DECISIONS</p>
+                <h2>Tricky parts and limits<span>.</span></h2>
               </div>
             </div>
             <div className="deep-dive-list">
@@ -224,8 +225,8 @@ export default async function ProjectDetailPage({ params }: Props) {
         <section className="section-wrap project-section">
           <div className="section-heading">
             <div>
-              <p className="eyebrow">06 / VERIFIED OUTCOMES</p>
-              <h2>Results & reliability<span>.</span></h2>
+              <p className="eyebrow">06 / WHERE IT STANDS</p>
+              <h2>{project.status === "design" ? "What exists today" : "What it does today"}<span>.</span></h2>
             </div>
           </div>
           <div className="outcomes-grid">
@@ -242,8 +243,8 @@ export default async function ProjectDetailPage({ params }: Props) {
         <section className="section-wrap project-cta-section">
           <div className="project-cta-box">
             <div>
-              <h2>Inspect the repository.</h2>
-              <p>Explore full commits, issue discussion, and benchmarks on GitHub.</p>
+              <h2>See for yourself.</h2>
+              <p>The code, its history and its limits are on GitHub.</p>
             </div>
             <div className="project-cta-actions">
               <a href={project.githubUrl} target="_blank" rel="noreferrer" className="button button-primary">
@@ -263,18 +264,18 @@ export default async function ProjectDetailPage({ params }: Props) {
 
         {/* Explore other projects */}
         <section className="section-wrap project-next-section">
-          <p className="eyebrow">CONTINUE EXPLORING</p>
+          <p className="eyebrow">MORE PROJECTS</p>
           <div className="other-projects-grid">
             {otherProjects.map((other) => (
               <Link key={other.id} href={`/projects/${other.id}`} className="other-project-card">
                 <div>
-                  <span className="eyebrow">{other.category.toUpperCase()}</span>
+                  <span className="eyebrow">{projectKind(other).toUpperCase()}</span>
                   <h3>{other.title}</h3>
                   <p>{other.subtitle}</p>
                 </div>
                 <div className="other-project-link-row">
                   <span className="card-webpage-btn">
-                    <span>WEBPAGE</span>
+                    <span>READ MORE</span>
                     <ArrowUpRight size={12} />
                   </span>
                 </div>
@@ -292,7 +293,7 @@ export default async function ProjectDetailPage({ params }: Props) {
           <Link href="/projects">ALL PROJECTS</Link>
           <a href="https://github.com/piyushshukla11" target="_blank" rel="noreferrer">GITHUB</a>
         </div>
-        <span className="footer-year">© {new Date().getFullYear()}</span>
+        <FooterYear />
       </footer>
     </WeatherShell>
   );

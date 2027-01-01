@@ -91,13 +91,12 @@ export default function ContactPage() {
             <div className="bio-description-body">
               <p>
                 I’m <strong>Piyush Shukla</strong> — a robotics and artificial intelligence undergraduate driven by the foundational
-                layers underneath the interface. I design execution engines, resilient AI toolchains,
-                lunar computer vision systems, and interactive worlds.
+                layers underneath the interface. I build sandboxes that run untrusted code, tools that line up
+                photos of the Moon, and I fix bugs in open-source game engines.
               </p>
               <p>
-                Whether engineering an AST-level JavaScript execution visualizer, segmenting Chandrayaan-2
-                orbital craters with sub-meter precision, or optimizing multimodal voice RAG pipelines,
-                my focus remains constant: <strong>fast by default, deterministic under load, and architectural clarity</strong>.
+                Most of my projects are built with a team, often at a hackathon. What I care about stays the same:
+                <strong>code that is easy to follow, and results that are honest about what they can’t do</strong>.
               </p>
             </div>
 
@@ -157,7 +156,7 @@ export default function ContactPage() {
               <strong className="channel-title">GitHub</strong>
               <p className="channel-handle">github.com/piyushshukla11</p>
               <p className="channel-copy">
-                Explore 10+ authentic personal & team repositories, systems architectures, compiler pipelines, and commit histories.
+                My own projects, the ones I build with a team, and my pull requests to Godot, Terasology and GDevelop.
               </p>
               <a
                 href="https://github.com/piyushshukla11"
@@ -222,7 +221,7 @@ export default function ContactPage() {
               <strong className="channel-title">Competitive Profile</strong>
               <p className="channel-handle">LeetCode (@zogratis_775314)</p>
               <p className="channel-copy">
-                Data structures, dynamic programming, graph theory, and algorithmic problem-solving benchmarks.
+                Data structures, dynamic programming, graphs and other algorithm problems.
               </p>
               <a
                 href="https://leetcode.com/u/zogratis_775314/"
